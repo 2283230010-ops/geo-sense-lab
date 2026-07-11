@@ -1,0 +1,2088 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geo-Sense Virtual Lab - Media Pembelajaran Interaktif</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            font-family: 'Poppins', sans-serif; 
+            background-color: #0f172a; 
+            color: #334155; 
+        }
+        
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        #webgl-container { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            z-index: 0; 
+        }
+        
+        .ui-layer { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            z-index: 10; 
+            pointer-events: none; 
+        }
+        
+        .pointer-events-auto { 
+            pointer-events: auto; 
+        }
+        
+        .edu-panel { 
+            background: rgba(255, 255, 255, 0.95); 
+            backdrop-filter: blur(12px); 
+            border: 1px solid rgba(226, 232, 240, 0.8); 
+            box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.15);
+        }
+
+        .dark-panel {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            box-shadow: 0 0 40px -10px rgba(6, 182, 212, 0.2);
+        }
+        
+        .glow-red { text-shadow: 0 0 15px rgba(239, 68, 68, 0.8), 0 0 30px rgba(239, 68, 68, 0.5); }
+        .glow-cyan { text-shadow: 0 0 10px rgba(6, 182, 212, 0.8), 0 0 20px rgba(6, 182, 212, 0.4); }
+        
+        .blinking { animation: blinker 0.6s cubic-bezier(1,0,0,1) infinite alternate; }
+        @keyframes blinker { to { opacity: 0.3; transform: scale(0.95); } }
+
+        /* THEME ANIMATIONS */
+        @keyframes scanline {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(100%); }
+        }
+        .scan-effect {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            overflow: hidden;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .scan-effect::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 200%;
+            background: linear-gradient(to bottom, transparent, rgba(6, 182, 212, 0.15), transparent);
+            animation: scanline 4s linear infinite;
+        }
+
+        .radar-bg {
+            background-image: 
+                radial-gradient(circle at center, rgba(6, 182, 212, 0.08) 0%, transparent 60%),
+                repeating-radial-gradient(circle at center, transparent 0, transparent 40px, rgba(6, 182, 212, 0.1) 41px);
+        }
+
+        .float-anim {
+            animation: float 6s ease-in-out infinite;
+        }
+        @keyframes float {
+            0% { transform: translateY(0px); }
+            50% { transform: translateY(-15px); }
+            100% { transform: translateY(0px); }
+        }
+        
+        /* Slider Edukatif */
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 24px; width: 24px; border-radius: 50%;
+            background: #3b82f6; cursor: pointer; margin-top: -10px;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.2); transition: 0.2s; border: 2px solid white;
+        }
+        input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.1); background: #2563eb; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 6px; cursor: pointer; background: #cbd5e1; border-radius: 3px; }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    </style>
+</head>
+<body>
+
+    <div id="webgl-container"></div>
+
+    <div class="ui-layer" id="ui-layer">
+        
+        <!-- 1. SPLASH SCREEN / LOGIN EDUKASI (THEMED REWRITE) -->
+        <div id="login-screen" class="pointer-events-auto w-full h-full bg-slate-950 flex items-center justify-center absolute inset-0 z-50 transition-all duration-1000 p-4 overflow-hidden">
+            <!-- EWS Themed Background -->
+            <div class="absolute inset-0 radar-bg opacity-70"></div>
+            <div class="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-cyan-900/20 to-transparent"></div>
+            <div class="scan-effect opacity-50"></div>
+
+            <div class="relative max-w-5xl w-full p-[2px] rounded-[32px] bg-gradient-to-br from-cyan-500 via-blue-600 to-slate-900 shadow-[0_0_80px_-15px_rgba(6,182,212,0.4)] transform transition-transform duration-700">
+                <div class="bg-slate-900 p-6 sm:p-10 rounded-[30px] flex flex-col md:flex-row overflow-hidden relative z-10 border border-slate-800">
+                    
+                    <!-- Kiri: Form & Info -->
+                    <div class="w-full md:w-1/2 pr-0 md:pr-10 border-b md:border-b-0 md:border-r border-slate-700/50 flex flex-col justify-center relative z-10 pb-8 md:pb-0 mb-8 md:mb-0">
+                        <div class="flex flex-wrap items-center justify-center md:justify-start gap-4 mb-6 bg-white/90 p-3 sm:p-4 rounded-2xl border border-white/20 shadow-lg">
+                            <img src="tutwuri.png" alt="Tut Wuri Handayani" class="h-8 sm:h-10 object-contain" onerror="this.style.display='none'">
+                            <img src="forkom.jpg" alt="Forkom" class="h-8 sm:h-10 object-contain rounded" onerror="this.style.display='none'">
+                            <img src="pattimura.png" alt="Universitas Pattimura" class="h-8 sm:h-10 object-contain" onerror="this.style.display='none'">
+                            <img src="berdampak.png" alt="Kampus Berdampak" class="h-8 sm:h-10 object-contain" onerror="this.style.display='none'">
+                        </div>
+
+                        <div class="flex items-center mb-6 justify-center md:justify-start">
+                            <div class="w-12 h-12 sm:w-14 sm:h-14 shrink-0 bg-gradient-to-br from-cyan-400 to-blue-600 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-[0_0_20px_rgba(6,182,212,0.5)] mr-4 border border-cyan-300/50">
+                                📡
+                            </div>
+                            <div>
+                                <h1 class="text-3xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 to-blue-500 tracking-tight leading-tight glow-cyan">
+                                    Geo-Sense
+                                </h1>
+                                <p class="text-slate-300 font-bold text-sm sm:text-base tracking-widest uppercase">Virtual Lab System</p>
+                            </div>
+                        </div>
+                        
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-[10px] sm:text-xs font-bold text-cyan-500 mb-1.5 uppercase font-mono tracking-wider">Authorized Developers</label>
+                                <div class="flex items-center bg-slate-950/80 rounded-xl border border-slate-700/80 p-3 shadow-inner">
+                                    <span class="text-slate-500 mr-3 text-lg">👤</span>
+                                    <input type="text" value="Nur Fajri Fa'iz & Syuja Rifka K." disabled class="w-full bg-transparent text-slate-200 font-medium text-sm sm:text-base outline-none">
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-[10px] sm:text-xs font-bold text-cyan-500 mb-1.5 uppercase font-mono tracking-wider">Institution / Base</label>
+                                <div class="flex items-center bg-slate-950/80 rounded-xl border border-slate-700/80 p-3 shadow-inner mb-2">
+                                    <span class="text-slate-500 mr-3 text-lg">🏫</span>
+                                    <input type="text" value="PVTE - Univ. Sultan Ageng Tirtayasa" disabled class="w-full bg-transparent text-slate-200 font-medium text-[11px] sm:text-sm outline-none">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <button id="btn-login" class="w-full mt-8 bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-black text-sm sm:text-base py-4 sm:py-5 px-6 rounded-xl transition-all duration-300 shadow-[0_0_25px_rgba(6,182,212,0.4)] hover:shadow-[0_0_40px_rgba(6,182,212,0.7)] hover:-translate-y-1 flex items-center justify-center uppercase tracking-widest border border-cyan-400/30">
+                            <span class="mr-3 text-xl">🚀</span> Inisiasi Sistem
+                        </button>
+                    </div>
+                    
+                    <!-- Kanan: Grafis Tema -->
+                    <div class="w-full md:w-1/2 pl-0 md:pl-10 flex flex-col items-center justify-center text-center relative z-10 bg-slate-800/30 rounded-3xl md:ml-4 border border-slate-700/50 p-8">
+                        <div class="absolute inset-0 bg-blue-900/10 rounded-3xl blur-2xl"></div>
+                        
+                        <div class="relative float-anim">
+                            <div class="w-32 h-32 sm:w-40 sm:h-40 bg-slate-900 rounded-full flex items-center justify-center mb-6 shadow-[0_0_50px_rgba(6,182,212,0.3)] border-4 border-cyan-500/50 relative group shrink-0">
+                                <div class="absolute inset-0 rounded-full border border-cyan-300 opacity-20 animate-ping"></div>
+                                <div class="absolute inset-0 rounded-full border border-cyan-300 opacity-10 animate-pulse" style="animation-duration: 2s;"></div>
+                                <span class="text-5xl sm:text-7xl group-hover:scale-110 transition duration-500 drop-shadow-[0_0_15px_rgba(255,255,255,0.5)]">🌊</span>
+                            </div>
+                            
+                            <div class="absolute -top-4 -right-4 w-12 h-12 bg-slate-900 rounded-full border-2 border-red-500 flex items-center justify-center text-xl shadow-[0_0_20px_rgba(239,68,68,0.5)] animate-bounce">
+                                🚨
+                            </div>
+                        </div>
+
+                        <h2 class="text-xl sm:text-2xl font-black text-white mb-3 tracking-wide">
+                            <span class="text-cyan-400">Flood</span> Early Warning System
+                        </h2>
+                        <div class="h-1 w-16 bg-gradient-to-r from-cyan-400 to-transparent rounded-full mb-4"></div>
+                        <p class="text-slate-400 text-xs sm:text-sm font-medium leading-relaxed px-2 font-mono">
+                            > Modul Simulasi Deteksi Dini Bencana<br>
+                            > Kendali Pintu Air Otomatis<br>
+                            > Akuisisi Data Sensor Ultrasonik
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. MAIN MENU EDUKASI (THEMED REWRITE) -->
+        <div id="main-menu" class="pointer-events-auto w-full h-full bg-slate-950/80 backdrop-blur-xl hidden items-center justify-center absolute inset-0 z-40 transition-opacity duration-700 opacity-0 p-4">
+            <div class="dark-panel p-8 sm:p-12 rounded-[32px] max-w-2xl w-full text-center relative overflow-hidden">
+                <!-- Decorative scanning line -->
+                <div class="scan-effect opacity-30"></div>
+                
+                <div class="relative z-10">
+                    <div class="inline-block px-4 py-1.5 rounded-full bg-cyan-950 border border-cyan-800 text-cyan-400 font-mono text-[10px] sm:text-xs font-bold mb-6 flex items-center justify-center mx-auto w-max shadow-[0_0_15px_rgba(6,182,212,0.2)]">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400 mr-2 animate-pulse"></span> SYSTEM STANDBY
+                    </div>
+
+                    <h1 class="text-2xl sm:text-4xl font-black text-white mb-3 tracking-wider uppercase glow-cyan">Command Center</h1>
+                    <p class="text-slate-400 mb-10 font-medium text-sm sm:text-base">Pilih mode operasi untuk memulai sesi simulasi laboratorium virtual.</p>
+                    
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-8">
+                        <!-- Tombol Materi -->
+                        <button id="btn-materi" class="group relative flex flex-col items-center p-8 bg-slate-800/80 border-2 border-slate-700 rounded-2xl hover:border-cyan-400 hover:bg-slate-800 transition-all duration-300 hover:-translate-y-2 hover:shadow-[0_15px_30px_-10px_rgba(6,182,212,0.3)]">
+                            <div class="absolute inset-0 bg-gradient-to-b from-cyan-500/5 to-transparent rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <div class="text-5xl sm:text-6xl mb-5 group-hover:scale-110 transition duration-300 drop-shadow-md">📘</div>
+                            <span class="font-black text-slate-200 group-hover:text-cyan-300 text-lg uppercase tracking-wide">Data Manual</span>
+                            <span class="text-[10px] sm:text-xs text-slate-500 mt-2 font-mono group-hover:text-cyan-500/70">> Akses Materi Pengantar</span>
+                        </button>
+                        
+                        <!-- Tombol Mulai Simulasi -->
+                        <button id="btn-start-sim" class="group relative flex flex-col items-center p-8 bg-cyan-950/50 border-2 border-cyan-600 rounded-2xl hover:bg-cyan-900/80 transition-all duration-300 hover:-translate-y-2 shadow-[0_0_20px_rgba(6,182,212,0.2)] hover:shadow-[0_15px_40px_-10px_rgba(6,182,212,0.6)] hover:border-cyan-300">
+                            <div class="absolute top-0 right-0 w-full h-full bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0IiBoZWlnaHQ9IjQiPgo8cmVjdCB3aWR0aD0iNCIgaGVpZ2h0PSI0IiBmaWxsPSIjZmZmIiBmaWxsLW9wYWNpdHk9IjAuMDUiLz4KPC9zdmc+')] opacity-20 group-hover:opacity-40 transition-opacity rounded-2xl"></div>
+                            <div class="text-5xl sm:text-6xl mb-5 group-hover:scale-110 transition duration-300 drop-shadow-[0_0_15px_rgba(6,182,212,0.8)] relative z-10">🔬</div>
+                            <span class="font-black text-cyan-400 group-hover:text-white text-lg uppercase tracking-wide relative z-10">Jalankan Sistem</span>
+                            <span class="text-[10px] sm:text-xs text-cyan-600 mt-2 font-mono relative z-10">> Mulai Praktikum EWS</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. LAYAR MATERI PENGANTAR (POP-UP) -->
+        <div id="materi-screen" class="pointer-events-auto w-full h-full bg-slate-900/80 backdrop-blur-md hidden items-center justify-center absolute inset-0 z-50 transition-opacity duration-500 opacity-0 p-4">
+            <div class="edu-panel p-0 rounded-3xl max-w-4xl w-full max-h-[90vh] relative shadow-2xl flex flex-col overflow-hidden">
+                <div class="bg-gradient-to-r from-blue-600 to-indigo-700 p-6 sm:p-8 text-white relative overflow-hidden shrink-0">
+                    <button id="btn-close-materi" class="absolute top-4 sm:top-6 right-4 sm:right-6 w-10 h-10 bg-white/20 hover:bg-white/40 text-white rounded-full flex items-center justify-center font-black text-xl transition duration-300 z-20 backdrop-blur-sm shadow-sm">✕</button>
+                    <div class="relative z-10 flex flex-col items-center justify-center text-center">
+                        <div class="w-12 h-12 sm:w-16 sm:h-16 bg-white/20 rounded-2xl flex items-center justify-center text-2xl sm:text-4xl mb-3 backdrop-blur-md border border-white/30 shadow-lg shrink-0">📖</div>
+                        <div>
+                            <h2 class="text-xl sm:text-2xl font-black mb-1 drop-shadow-md">Buku Panduan Virtual Lab</h2>
+                            <p class="text-blue-100 font-medium text-xs sm:text-sm tracking-wide">Konsep Sains & Logika Otomasi Sistem Peringatan Dini Banjir</p>
+                        </div>
+                    </div>
+                    <div class="absolute -bottom-10 -right-10 text-9xl opacity-10 transform rotate-12 z-0">🌊</div>
+                </div>
+
+                <div class="bg-blue-50 border-b border-blue-100 p-3 sm:p-4 px-6 text-[11px] sm:text-xs text-blue-800 font-medium flex items-center justify-center text-center">
+                    <span class="mr-2 text-lg">🎯</span> <strong>Tujuan Pembelajaran:</strong> Memahami hubungan ketinggian air dengan tekanan hidrostatis, serta mengaplikasikan logika sensor ultrasonik pada sistem peringatan dini (EWS).
+                </div>
+
+                <div class="p-4 sm:p-6 bg-slate-50 space-y-4 flex-grow overflow-y-auto">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-sm hover:shadow-md hover:-translate-y-1 transition duration-300 relative overflow-hidden group">
+                            <div class="absolute top-0 right-0 w-2 h-full bg-blue-500"></div>
+                            <h3 class="font-black text-blue-800 mb-2 flex items-center text-base sm:text-lg"><span class="bg-blue-100 p-2 rounded-lg text-lg sm:text-xl mr-3 group-hover:scale-110 transition duration-300">🌊</span> 1. Tekanan Hidrostatis</h3>
+                            <p class="text-slate-600 text-xs sm:text-[13px] leading-relaxed mb-3">Tekanan hidrostatis adalah tekanan yang diakibatkan oleh gaya zat cair terhadap suatu luas bidang tekan pada kedalaman tertentu.</p>
+                            <div class="bg-slate-50 p-2 sm:p-3 rounded-xl font-mono text-center font-bold text-blue-700 border border-slate-200 mb-3 text-base sm:text-lg tracking-widest shadow-inner">
+                                P = ρ × g × h
+                            </div>
+                            <ul class="list-disc list-inside text-slate-600 text-[11px] sm:text-[12px] space-y-1 mb-3">
+                                <li><strong>P</strong> = Tekanan Hidrostatis (Pa)</li>
+                                <li><strong>ρ (rho)</strong> = Massa jenis air (±1000 kg/m³)</li>
+                                <li><strong>g</strong> = Percepatan gravitasi (9.8 m/s²)</li>
+                                <li><strong>h</strong> = Kedalaman air (meter)</li>
+                            </ul>
+                            <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                                <p class="font-semibold text-blue-900 text-[11px] sm:text-[12px] leading-tight">Implikasi: Semakin tinggi level air (h), maka tekanan (P) yang menghantam dinding bendungan semakin besar.</p>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-5 rounded-2xl border border-emerald-100 shadow-sm hover:shadow-md hover:-translate-y-1 transition duration-300 relative overflow-hidden group">
+                            <div class="absolute top-0 right-0 w-2 h-full bg-emerald-500"></div>
+                            <h3 class="font-black text-emerald-800 mb-2 flex items-center text-base sm:text-lg"><span class="bg-emerald-100 p-2 rounded-lg text-lg sm:text-xl mr-3 group-hover:scale-110 transition duration-300">📡</span> 2. Sensor Ultrasonik</h3>
+                            <p class="text-slate-600 text-xs sm:text-[13px] leading-relaxed mb-3">Kita menggunakan sensor jarak ultrasonik (HC-SR04/JSN-SR04T) untuk mengukur level air secara otomatis tanpa menyentuh air (*non-contact*).</p>
+                            
+                            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 flex justify-center items-center gap-2 sm:gap-3 mb-3 shadow-inner">
+                                <div class="text-center"><div class="text-xl sm:text-2xl mb-1">🔊</div><div class="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-widest">Trigger</div></div>
+                                <div class="text-emerald-500 font-black text-base sm:text-xl animate-pulse">⟷</div>
+                                <div class="text-center"><div class="text-xl sm:text-2xl mb-1">💧</div><div class="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-widest">Pantulan</div></div>
+                                <div class="text-emerald-500 font-black text-base sm:text-xl animate-pulse">⟷</div>
+                                <div class="text-center"><div class="text-xl sm:text-2xl mb-1">🎤</div><div class="text-[8px] sm:text-[9px] font-black text-slate-500 uppercase tracking-widest">Echo</div></div>
+                            </div>
+                            
+                            <p class="font-semibold text-emerald-900 text-[11px] sm:text-[12px] leading-tight bg-emerald-50 p-3 rounded-lg border border-emerald-100">Waktu pantul gelombang suara dihitung mikrokontroler untuk mendapatkan data ketinggian air yang akurat.</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-orange-100 shadow-sm hover:shadow-md transition duration-300 relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-2 h-full bg-orange-500"></div>
+                        <h3 class="font-black text-orange-800 mb-3 flex items-center text-base sm:text-lg"><span class="bg-orange-100 p-2 rounded-lg text-lg sm:text-xl mr-3">🚨</span> 3. Algoritma Mitigasi (EWS)</h3>
+                        <p class="text-slate-600 text-xs sm:text-[13px] leading-relaxed mb-3 font-medium">Data ketinggian air diolah menjadi status peringatan bertingkat untuk evakuasi warga & aktuasi Pintu Air:</p>
+                        
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div class="bg-yellow-50 p-3 rounded-xl border border-yellow-200 flex flex-col items-center text-center shadow-sm">
+                                <div class="w-8 h-8 sm:w-10 sm:h-10 bg-yellow-400 text-yellow-900 rounded-full flex items-center justify-center text-base sm:text-lg font-black mb-2 shadow-md shrink-0">1</div>
+                                <h4 class="font-black text-yellow-800 text-xs sm:text-sm mb-1 uppercase tracking-wider">Siaga (Kuning)</h4>
+                                <p class="text-[10px] sm:text-[11px] text-yellow-700 font-medium">Air > 60%. Persiapan evakuasi dini.</p>
+                            </div>
+                            <div class="bg-orange-50 p-3 rounded-xl border border-orange-200 flex flex-col items-center text-center shadow-sm">
+                                <div class="w-8 h-8 sm:w-10 sm:h-10 bg-orange-500 text-white rounded-full flex items-center justify-center text-base sm:text-lg font-black mb-2 shadow-md shrink-0">2</div>
+                                <h4 class="font-black text-orange-800 text-xs sm:text-sm mb-1 uppercase tracking-wider">Waspada (Oranye)</h4>
+                                <p class="text-[10px] sm:text-[11px] text-orange-700 font-medium">Air > 75%. Segera tinggalkan barang & evakuasi.</p>
+                            </div>
+                            <div class="bg-red-50 p-3 rounded-xl border border-red-200 flex flex-col items-center text-center shadow-sm">
+                                <div class="w-8 h-8 sm:w-10 sm:h-10 bg-red-600 text-white rounded-full flex items-center justify-center text-base sm:text-lg font-black mb-2 shadow-md animate-pulse shrink-0">3</div>
+                                <h4 class="font-black text-red-800 text-xs sm:text-sm mb-1 uppercase tracking-wider">Bahaya (Merah)</h4>
+                                <p class="text-[10px] sm:text-[11px] text-red-700 font-medium">Tekanan KRITIS (>90%). Buka Pintu Air!</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4. SIMULATION UI (HUD PRAKTIKUM) -->
+        <div id="sim-ui" class="w-full h-full hidden absolute inset-0 pointer-events-none">
+            
+            <!-- OVERLAY WIRING (Tampil saat mode wiring aktif) -->
+            <div id="wiring-ui" class="absolute top-6 left-1/2 transform -translate-x-1/2 bg-slate-900 border-2 border-blue-500 text-white px-6 py-4 rounded-xl hidden z-50 shadow-[0_0_30px_rgba(59,130,246,0.6)] transition-all duration-300 text-center pointer-events-auto">
+                <h3 id="wiring-title" class="text-sm font-black text-blue-400 uppercase tracking-widest mb-1">Langkah 1: Suplai Daya</h3>
+                <p id="wiring-inst" class="text-sm font-medium text-slate-200">Hubungkan <span class="text-red-400 font-bold">Kutub Merah PSU</span> ke <span class="text-red-400 font-bold">Pin VCC Mikrokontroler</span>.</p>
+            </div>
+
+            <div class="absolute top-0 left-0 w-full p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pointer-events-none drop-shadow-md z-20">
+                <div class="bg-white/80 backdrop-blur px-4 py-2 rounded-lg font-bold text-slate-600 text-xs sm:text-sm border border-slate-200 shadow-sm">
+                    Modul: <span class="text-blue-600">Deteksi Dini & Kendali EWS</span>
+                </div>
+                <div class="flex flex-col sm:flex-row items-end sm:items-center gap-2 pointer-events-auto">
+                    <button id="btn-fullscreen" class="bg-white/90 hover:bg-blue-50 backdrop-blur px-4 py-2 rounded-lg font-bold text-slate-600 hover:text-blue-600 text-xs sm:text-sm border border-slate-200 shadow-sm transition">
+                        🔲 Full Screen
+                    </button>
+                    <div class="bg-white/80 backdrop-blur px-4 py-2 rounded-lg font-bold text-slate-600 text-xs sm:text-sm border border-slate-200 text-left sm:text-right shadow-sm pointer-events-none">
+                        Lab Otomasi Industri<br><span class="text-blue-600 text-[10px] sm:text-xs">Universitas Sultan Ageng Tirtayasa</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel Langkah Praktikum (Kiri) -->
+            <div id="step-panel" class="pointer-events-auto absolute left-4 sm:left-6 top-24 sm:top-20 edu-panel p-4 sm:p-5 rounded-2xl w-72 sm:w-80 transform -translate-x-[120%] transition-transform duration-700 ease-out border-l-4 border-l-blue-500 max-h-[calc(100vh-8rem)] overflow-y-auto z-30">
+                <h3 class="font-black text-slate-800 pb-3 mb-4 text-sm uppercase flex items-center border-b border-slate-200">
+                    <span class="text-xl mr-2">📋</span> Langkah Praktikum
+                </h3>
+                
+                <!-- Step 1: Pasang Sensor & Panel -->
+                <div id="step-1" class="mb-4 bg-blue-50 p-4 rounded-xl border border-blue-200 transition duration-300">
+                    <h4 class="font-bold text-blue-800 text-xs mb-2 uppercase">Langkah 1: Perangkat Keras</h4>
+                    <p class="text-[11px] text-slate-600 mb-3">Pasang sensor pada <strong>Gardu Pemantau</strong>, buka Panel EWS, dan kerjakan simulasi wiring mandiri (perakitan kabel).</p>
+                    
+                    <button id="btn-sensor" class="w-full flex items-center justify-center p-2 bg-white hover:bg-blue-600 hover:text-white text-blue-600 rounded-lg border border-blue-300 transition font-bold text-sm shadow-sm mb-2">
+                        <span class="mr-2">📡</span> Pasang Sensor
+                    </button>
+                    
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <button id="btn-open-panel" class="w-full hidden items-center justify-center p-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg border border-slate-400 transition font-bold text-[10px] shadow-sm">
+                            <span class="mr-1">🗄️</span> Buka Panel EWS
+                        </button>
+                        <button id="btn-focus-sensor" class="w-full hidden items-center justify-center p-2 bg-indigo-100 hover:bg-indigo-200 text-indigo-700 rounded-lg border border-indigo-300 transition font-bold text-[10px] shadow-sm">
+                            <span class="mr-1">🔍</span> Detail Sensor
+                        </button>
+                    </div>
+
+                    <!-- Tombol Wiring Mandiri -->
+                    <button id="btn-wiring" class="w-full hidden items-center justify-center p-2 mt-2 bg-yellow-400 hover:bg-yellow-500 text-yellow-900 rounded-lg border border-yellow-500 transition font-bold text-xs shadow-sm">
+                        <span class="mr-2">⚡</span> Mulai Wiring Mandiri
+                    </button>
+                </div>
+
+                <!-- Step 2: Simulasi Cuaca & Tekanan -->
+                <div id="step-2" class="mb-4 bg-slate-50 p-4 rounded-xl border border-slate-200 opacity-50 pointer-events-none transition duration-300">
+                    <h4 class="font-bold text-slate-700 text-xs mb-2 uppercase">Langkah 2: Variabel Bebas</h4>
+                    <p class="text-[11px] text-slate-600 mb-2">Tingkatkan curah hujan. Amati Papan Skala (Peilschaal) dan kenaikan Tekanan Hidrostatis (P).</p>
+                    <input type="range" id="rain-slider" min="0" max="100" value="0" class="mb-2">
+                    <div class="flex justify-between text-[10px] text-slate-500 font-bold mb-3">
+                        <span>Kemarau</span>
+                        <span>Badai Hujan</span>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="bg-white p-2 rounded border border-slate-200 text-center">
+                            <p class="text-[9px] font-bold text-slate-400 uppercase">Tinggi (h)</p>
+                            <p class="font-black text-blue-600 text-sm"><span id="water-val">12.50</span> m</p>
+                        </div>
+                        <div class="bg-white p-2 rounded border border-slate-200 text-center">
+                            <p class="text-[9px] font-bold text-slate-400 uppercase">Tekanan (P)</p>
+                            <p class="font-black text-emerald-600 text-sm"><span id="pressure-val">122.5</span> kPa</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 3: Aktuator -->
+                <div id="step-3" class="bg-slate-50 p-4 rounded-xl border border-slate-200 opacity-50 transition duration-300">
+                    <h4 class="font-bold text-slate-700 text-xs mb-2 uppercase">Langkah 3: Aksi Aktuator</h4>
+                    <p class="text-[11px] text-slate-600 mb-3" id="actuator-desc">Sistem Pintu Air terkunci. Tunggu instruksi EWS.</p>
+                    <button id="btn-gate" class="w-full bg-slate-200 text-slate-400 font-bold py-3 rounded-lg transition text-xs uppercase cursor-not-allowed border border-slate-300">
+                        Pintu Air Terkunci
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Peringatan EWS & Status -->
+            <div id="warning-center" class="absolute top-32 sm:top-24 left-1/2 transform -translate-x-1/2 flex flex-col items-center opacity-0 transition-opacity duration-300 z-10 w-full text-center px-4 pointer-events-none">
+                <div id="warning-text" class="text-4xl sm:text-5xl font-black text-yellow-500 uppercase tracking-tighter mb-2 drop-shadow-md">
+                    SIAGA 1
+                </div>
+                <div id="warning-sub" class="bg-yellow-100 text-yellow-800 font-bold px-4 sm:px-6 py-2 rounded-full tracking-wide text-xs sm:text-sm border border-yellow-300 shadow-sm max-w-md w-full">
+                    Persiapan Evakuasi Dini
+                </div>
+            </div>
+
+            <!-- Kartu Info Komponen -->
+            <div id="comp-info-card" class="pointer-events-auto absolute right-4 sm:right-6 top-24 sm:top-20 edu-panel p-6 rounded-2xl w-72 sm:w-80 transform translate-x-[150%] transition-transform duration-500 ease-out border-t-4 border-t-blue-500 shadow-2xl z-30">
+                <button id="btn-close-comp" class="absolute top-3 right-3 text-slate-400 hover:text-red-500 font-bold transition">✕</button>
+                <div class="text-4xl sm:text-5xl mb-3 text-blue-500 drop-shadow-sm" id="comp-icon">ℹ️</div>
+                <h3 class="text-lg sm:text-xl font-black text-blue-800 mb-2 leading-tight" id="comp-title">Pilih Komponen</h3>
+                <div class="h-1 w-12 bg-blue-400 rounded-full mb-3"></div>
+                <p class="text-slate-600 leading-relaxed text-xs font-medium" id="comp-desc">Silakan klik komponen di dalam panel EWS untuk melihat detail spesifikasi dan fungsinya.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // === STATE MANAGEMENT ===
+        const state = {
+            sensorPlaced: false,
+            waterLevel: 0, 
+            gateOpen: false,
+            ewsLevel: 0,
+            isFocusingSensor: false,
+            isFocusingPanel: false,
+            isReturning: false, 
+            savedPos: null,     
+            savedTarget: null,
+            isWiringMode: false,
+            wiringStep: 0,
+            selectedNode: null
+        };
+
+        // === THREE.JS GLOBALS ===
+        let scene, camera, renderer, controls;
+        let waterMesh, riverMesh, gateGroup, hologramMesh, sensorMesh, sensorBeam, waterParticles, ewsStrobe;
+        let vehicles = [];
+        let pulseRings = []; 
+        let fishArray = [];
+        let whooshTrain;
+        let dirLight, hemiLight, lightningLight;
+        
+        let panelBoxGroup;
+        let panelDoor;
+        let panelComponents = []; 
+        let staticWires = [];     
+        let wiringNodes = [];     
+        let dynamicWires = [];    
+        
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        const colorSkyBlue = new THREE.Color(0x76b6c4);
+        const colorSkyStorm = new THREE.Color(0x3a4c5c); 
+        const colorFogBlue = new THREE.Color(0x9bd9ed);
+        const colorFogStorm = new THREE.Color(0x213247);
+
+        // Misi Wiring
+        const wiringTasks = [
+            { source: 'psu_vcc', target: 'esp_vcc', color: 0xef4444, title: 'Langkah 1: Suplai Daya', desc: 'Hubungkan <span class="text-red-400 font-bold">Kutub Merah PSU</span> ke <span class="text-red-400 font-bold">Pin VCC Mikrokontroler</span>.' },
+            { source: 'esp_data', target: 'relay_in', color: 0xfacc15, title: 'Langkah 2: Kendali Aktuator', desc: 'Hubungkan <span class="text-yellow-400 font-bold">Pin Data Mikrokontroler</span> ke <span class="text-yellow-400 font-bold">Pin IN Modul Relay</span>.' },
+            { source: 'tb_sensor', target: 'esp_rx', color: 0x3b82f6, title: 'Langkah 3: Jalur Komunikasi Sensor', desc: 'Hubungkan <span class="text-blue-400 font-bold">Terminal Blok (Jalur Sensor)</span> ke <span class="text-blue-400 font-bold">Pin RX Mikrokontroler</span>.' }
+        ];
+
+        // === UI LOGIC: MENU & NAVIGATION ===
+        document.getElementById('btn-login').addEventListener('click', () => {
+            const loginScreen = document.getElementById('login-screen');
+            const mainMenu = document.getElementById('main-menu');
+            loginScreen.classList.add('opacity-0', 'scale-105');
+            setTimeout(() => {
+                loginScreen.classList.add('hidden');
+                loginScreen.classList.remove('flex'); 
+                mainMenu.classList.remove('hidden');
+                mainMenu.classList.add('flex'); 
+                setTimeout(() => { mainMenu.classList.remove('opacity-0'); }, 50);
+            }, 800);
+        });
+
+        document.getElementById('btn-materi').addEventListener('click', () => {
+            const mat = document.getElementById('materi-screen');
+            mat.classList.remove('hidden');
+            mat.classList.add('flex'); 
+            setTimeout(() => mat.classList.remove('opacity-0'), 50);
+        });
+
+        document.getElementById('btn-close-materi').addEventListener('click', () => {
+            const mat = document.getElementById('materi-screen');
+            mat.classList.add('opacity-0');
+            setTimeout(() => { mat.classList.add('hidden'); mat.classList.remove('flex'); }, 500);
+        });
+
+        document.getElementById('btn-start-sim').addEventListener('click', () => {
+            const mainMenu = document.getElementById('main-menu');
+            mainMenu.classList.add('opacity-0');
+            setTimeout(() => {
+                mainMenu.classList.add('hidden');
+                mainMenu.classList.remove('flex');
+                document.getElementById('sim-ui').classList.remove('hidden');
+                setTimeout(() => { document.getElementById('step-panel').classList.remove('-translate-x-[120%]'); }, 100);
+                initThreeJS(); 
+            }, 500);
+        });
+
+        // === UI LOGIC: PRAKTIKUM STEPS ===
+        const btnSensor = document.getElementById('btn-sensor');
+        const btnFocusSensor = document.getElementById('btn-focus-sensor');
+        const btnOpenPanel = document.getElementById('btn-open-panel');
+        const btnWiring = document.getElementById('btn-wiring');
+        const step1 = document.getElementById('step-1');
+        const step2 = document.getElementById('step-2');
+        const step3 = document.getElementById('step-3');
+        const rainSlider = document.getElementById('rain-slider');
+        const btnGate = document.getElementById('btn-gate');
+        const actDesc = document.getElementById('actuator-desc');
+        const warnCenter = document.getElementById('warning-center');
+        const warnText = document.getElementById('warning-text');
+        const warnSub = document.getElementById('warning-sub');
+        const compInfoCard = document.getElementById('comp-info-card');
+        const btnCloseComp = document.getElementById('btn-close-comp');
+
+        btnSensor.addEventListener('click', () => {
+            if(state.sensorPlaced) return;
+            state.sensorPlaced = true;
+            
+            btnSensor.innerHTML = "<span class='mr-2'>✅</span> Sensor Terpasang";
+            btnSensor.classList.replace('hover:bg-blue-600', 'bg-green-100');
+            btnSensor.classList.replace('text-blue-600', 'text-green-700');
+            btnSensor.classList.replace('border-blue-300', 'border-green-300');
+            btnSensor.classList.remove('hover:text-white', 'mb-2');
+            btnSensor.disabled = true;
+            
+            btnFocusSensor.classList.remove('hidden');
+            btnFocusSensor.classList.add('flex');
+            btnOpenPanel.classList.remove('hidden');
+            btnOpenPanel.classList.add('flex');
+            btnWiring.classList.remove('hidden');
+            btnWiring.classList.add('flex');
+
+            step1.classList.replace('bg-blue-50', 'bg-slate-50');
+            step1.classList.replace('border-blue-200', 'border-slate-200');
+
+            step2.classList.remove('opacity-50', 'pointer-events-none');
+            step2.classList.replace('bg-slate-50', 'bg-blue-50');
+            step2.classList.replace('border-slate-200', 'border-blue-200');
+            
+            if (hologramMesh) scene.remove(hologramMesh);
+            if (sensorMesh) sensorMesh.visible = true;
+            if (sensorBeam) sensorBeam.visible = true;
+        });
+
+        // === FULL SCREEN LOGIC ===
+        const btnFullscreen = document.getElementById('btn-fullscreen');
+        btnFullscreen.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch((err) => {
+                    console.log(`Gagal mengaktifkan mode Full Screen: ${err.message}`);
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement) {
+                btnFullscreen.innerHTML = "🔳 Keluar Full Screen";
+                btnFullscreen.classList.add('text-blue-600');
+            } else {
+                btnFullscreen.innerHTML = "🔲 Full Screen";
+                btnFullscreen.classList.remove('text-blue-600');
+            }
+        });
+
+        // WIRING MODE LOGIC
+        btnWiring.addEventListener('click', () => {
+            if (!state.isWiringMode) {
+                state.isWiringMode = true;
+                
+                if (!state.isFocusingPanel) btnOpenPanel.click();
+                compInfoCard.classList.add('translate-x-[150%]'); 
+                
+                btnWiring.innerHTML = "<span class='mr-2'>❌</span> Batalkan Wiring";
+                btnWiring.classList.replace('bg-yellow-400', 'bg-red-400');
+                btnWiring.classList.replace('text-yellow-900', 'text-red-900');
+                btnWiring.classList.replace('border-yellow-500', 'border-red-500');
+
+                staticWires.forEach(w => w.visible = false);
+                wiringNodes.forEach(n => n.visible = true);
+                
+                const wiringUI = document.getElementById('wiring-ui');
+                wiringUI.classList.remove('hidden');
+                
+                state.wiringStep = 0;
+                if(state.selectedNode) {
+                    state.selectedNode.material.color.setHex(0xffffff);
+                    state.selectedNode = null;
+                }
+                dynamicWires.forEach(w => panelBoxGroup.remove(w));
+                dynamicWires = [];
+                
+                updateWiringUIText();
+
+            } else {
+                endWiringMode();
+            }
+        });
+
+        function updateWiringUIText() {
+            if (state.wiringStep >= wiringTasks.length) {
+                document.getElementById('wiring-title').innerText = "WIRING SELESAI! ✅";
+                document.getElementById('wiring-inst').innerText = "Panel Kendali EWS berhasil dirakit.";
+                document.getElementById('wiring-ui').classList.replace('border-blue-500', 'border-green-500');
+                
+                setTimeout(() => {
+                    endWiringMode();
+                }, 3000);
+                return;
+            }
+            const task = wiringTasks[state.wiringStep];
+            document.getElementById('wiring-title').innerText = task.title;
+            document.getElementById('wiring-inst').innerHTML = task.desc;
+            document.getElementById('wiring-ui').classList.replace('border-red-500', 'border-blue-500');
+            document.getElementById('wiring-ui').classList.replace('border-green-500', 'border-blue-500');
+        }
+
+        function endWiringMode() {
+            state.isWiringMode = false;
+            btnWiring.innerHTML = "<span class='mr-2'>⚡</span> Mulai Wiring Mandiri";
+            btnWiring.classList.replace('bg-red-400', 'bg-yellow-400');
+            btnWiring.classList.replace('text-red-900', 'text-yellow-900');
+            btnWiring.classList.replace('border-red-500', 'border-yellow-500');
+            
+            document.getElementById('wiring-ui').classList.add('hidden');
+            
+            staticWires.forEach(w => w.visible = true);
+            wiringNodes.forEach(n => n.visible = false);
+            dynamicWires.forEach(w => panelBoxGroup.remove(w));
+            dynamicWires = [];
+            
+            if(state.selectedNode) {
+                state.selectedNode.material.color.setHex(0xffffff);
+                state.selectedNode = null;
+            }
+        }
+
+        function drawDynamicWire(posA, posB, colorHex) {
+            const distance = posA.distanceTo(posB);
+            const wireGeo = new THREE.CylinderGeometry(0.02, 0.02, distance, 8);
+            
+            wireGeo.translate(0, distance / 2, 0); 
+            wireGeo.rotateX(Math.PI / 2);
+
+            const wireMat = new THREE.MeshBasicMaterial({ color: colorHex });
+            const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+
+            wireMesh.position.copy(posA);
+            wireMesh.lookAt(posB);
+
+            panelBoxGroup.add(wireMesh);
+            dynamicWires.push(wireMesh);
+        }
+
+        btnFocusSensor.addEventListener('click', () => {
+            if (!state.savedPos) state.savedPos = new THREE.Vector3();
+            if (!state.savedTarget) state.savedTarget = new THREE.Vector3();
+            if (!state.isFocusingSensor && !state.isFocusingPanel) {
+                state.savedPos.copy(camera.position);
+                state.savedTarget.copy(controls.target);
+            }
+            state.isReturning = false;
+
+            if (state.isWiringMode) endWiringMode();
+
+            if (state.isFocusingPanel) {
+                state.isFocusingPanel = false;
+                btnOpenPanel.innerHTML = "<span class='mr-1'>🗄️</span> Buka Panel EWS";
+                btnOpenPanel.classList.replace('bg-slate-700', 'bg-slate-200');
+                btnOpenPanel.classList.replace('text-white', 'text-slate-700');
+                btnOpenPanel.classList.replace('border-slate-800', 'border-slate-400');
+                compInfoCard.classList.add('translate-x-[150%]');
+            }
+
+            state.isFocusingSensor = !state.isFocusingSensor;
+            if (state.isFocusingSensor) {
+                btnFocusSensor.innerHTML = "<span class='mr-1'>👁️</span> Tampilan Utama";
+                btnFocusSensor.classList.replace('bg-indigo-100', 'bg-indigo-600');
+                btnFocusSensor.classList.replace('text-indigo-700', 'text-white');
+                btnFocusSensor.classList.replace('border-indigo-300', 'border-indigo-700');
+            } else {
+                btnFocusSensor.innerHTML = "<span class='mr-1'>🔍</span> Detail Sensor";
+                btnFocusSensor.classList.replace('bg-indigo-600', 'bg-indigo-100');
+                btnFocusSensor.classList.replace('text-white', 'text-indigo-700');
+                btnFocusSensor.classList.replace('border-indigo-700', 'border-indigo-300');
+                state.isReturning = true;
+            }
+        });
+
+        btnOpenPanel.addEventListener('click', () => {
+            if (!state.savedPos) state.savedPos = new THREE.Vector3();
+            if (!state.savedTarget) state.savedTarget = new THREE.Vector3();
+            if (!state.isFocusingSensor && !state.isFocusingPanel) {
+                state.savedPos.copy(camera.position);
+                state.savedTarget.copy(controls.target);
+            }
+            state.isReturning = false;
+
+            if (state.isWiringMode) endWiringMode();
+
+            if (state.isFocusingSensor) {
+                state.isFocusingSensor = false;
+                btnFocusSensor.innerHTML = "<span class='mr-1'>🔍</span> Detail Sensor";
+                btnFocusSensor.classList.replace('bg-indigo-600', 'bg-indigo-100');
+                btnFocusSensor.classList.replace('text-white', 'text-indigo-700');
+                btnFocusSensor.classList.replace('border-indigo-700', 'border-indigo-300');
+            }
+
+            state.isFocusingPanel = !state.isFocusingPanel;
+            if (state.isFocusingPanel) {
+                btnOpenPanel.innerHTML = "<span class='mr-1'>🚪</span> Tutup Panel";
+                btnOpenPanel.classList.replace('bg-slate-200', 'bg-slate-700');
+                btnOpenPanel.classList.replace('text-slate-700', 'text-white');
+                btnOpenPanel.classList.replace('border-slate-400', 'border-slate-800');
+                
+                compInfoCard.classList.remove('translate-x-[150%]');
+                document.getElementById('comp-title').innerText = "Panel Terbuka";
+                document.getElementById('comp-desc').innerText = "Silakan klik modul komponen atau blok terminal di dalam kotak panel untuk melihat spesifikasi dan fungsinya.";
+                document.getElementById('comp-icon').innerText = "🗄️";
+            } else {
+                btnOpenPanel.innerHTML = "<span class='mr-1'>🗄️</span> Buka Panel EWS";
+                btnOpenPanel.classList.replace('bg-slate-700', 'bg-slate-200');
+                btnOpenPanel.classList.replace('text-white', 'text-slate-700');
+                btnOpenPanel.classList.replace('border-slate-800', 'border-slate-400');
+                compInfoCard.classList.add('translate-x-[150%]');
+                state.isReturning = true;
+            }
+        });
+
+        btnCloseComp.addEventListener('click', () => {
+            compInfoCard.classList.add('translate-x-[150%]');
+            if(state.isFocusingPanel) btnOpenPanel.click(); 
+        });
+
+        // RAYCASTING (Klik 3D)
+        window.addEventListener('click', (event) => {
+            if (!state.isFocusingPanel) return;
+            if (event.target.tagName === 'BUTTON' || event.target.closest('button') || event.target.closest('.edu-panel') || event.target.tagName === 'INPUT') return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+
+            if (state.isWiringMode) {
+                const intersects = raycaster.intersectObjects(wiringNodes);
+                if (intersects.length > 0) {
+                    const clickedNode = intersects[0].object;
+                    
+                    if (!state.selectedNode) {
+                        state.selectedNode = clickedNode;
+                        clickedNode.material.color.setHex(0xffff00); 
+                    } else {
+                        const task = wiringTasks[state.wiringStep];
+                        const idA = state.selectedNode.userData.id;
+                        const idB = clickedNode.userData.id;
+
+                        if ((idA === task.source && idB === task.target) || (idA === task.target && idB === task.source)) {
+                            drawDynamicWire(state.selectedNode.position, clickedNode.position, task.color);
+                            state.selectedNode.material.color.setHex(0xffffff);
+                            state.selectedNode = null;
+                            state.wiringStep++;
+                            updateWiringUIText();
+                        } else {
+                            document.getElementById('wiring-ui').classList.replace('border-blue-500', 'border-red-500');
+                            document.getElementById('wiring-title').innerText = "KONEKSI SALAH!";
+                            setTimeout(() => {
+                                updateWiringUIText();
+                            }, 1500);
+
+                            state.selectedNode.material.color.setHex(0xffffff);
+                            state.selectedNode = null;
+                        }
+                    }
+                }
+                return; 
+            }
+            
+            const intersects = raycaster.intersectObjects(panelComponents);
+            if (intersects.length > 0) {
+                const data = intersects[0].object.userData;
+                document.getElementById('comp-title').innerText = data.title;
+                document.getElementById('comp-desc').innerText = data.desc;
+                document.getElementById('comp-icon').innerText = data.icon;
+                
+                compInfoCard.classList.remove('translate-x-[150%]');
+
+                const parentGroup = intersects[0].object.parent;
+                if (parentGroup) {
+                    const oldScale = parentGroup.scale.clone();
+                    parentGroup.scale.set(oldScale.x * 1.15, oldScale.y * 1.15, oldScale.z * 1.15);
+                    setTimeout(() => { if(parentGroup) parentGroup.scale.copy(oldScale); }, 150);
+                }
+            }
+        });
+
+
+        rainSlider.addEventListener('input', (e) => {
+            state.waterLevel = parseFloat(e.target.value);
+            updateUIFromState();
+        });
+
+        btnGate.addEventListener('click', () => {
+            if(!state.sensorPlaced || state.ewsLevel < 3) return; 
+            state.gateOpen = !state.gateOpen;
+            
+            if(state.gateOpen) {
+                btnGate.innerText = "TUTUP PINTU DARURAT";
+                btnGate.className = "w-full bg-orange-100 hover:bg-orange-200 text-orange-700 font-bold py-3 rounded-lg transition text-xs uppercase border border-orange-300 shadow-sm";
+                if(waterParticles) waterParticles.visible = true;
+            } else {
+                btnGate.innerText = "BUKA PINTU AIR";
+                btnGate.className = "w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg transition text-xs uppercase shadow-md shadow-red-500/40";
+                if(waterParticles) waterParticles.visible = false; 
+            }
+        });
+
+        function updateUIFromState() {
+            rainSlider.value = state.waterLevel;
+            
+            let h = 12.50 + (state.waterLevel * 0.15); 
+            document.getElementById('water-val').innerText = h.toFixed(2);
+            
+            let p = (1000 * 9.8 * h) / 1000;
+            document.getElementById('pressure-val').innerText = p.toFixed(1);
+
+            updateEWSLogic();
+        }
+
+        function updateEWSLogic() {
+            let prevLevel = state.ewsLevel;
+            
+            if (state.waterLevel > 90) {
+                state.ewsLevel = 3;
+            } else if (state.waterLevel > 75) {
+                state.ewsLevel = 2;
+            } else if (state.waterLevel > 60) {
+                state.ewsLevel = 1;
+            } else {
+                state.ewsLevel = 0;
+            }
+
+            if (prevLevel !== state.ewsLevel) {
+                if (ewsStrobe) ewsStrobe.intensity = 0;
+                
+                if(state.ewsLevel === 0) {
+                    warnCenter.classList.add('opacity-0');
+                    step3.classList.add('opacity-50');
+                    step3.classList.replace('bg-red-50', 'bg-slate-50');
+                    step3.classList.replace('border-red-200', 'border-slate-200');
+                    actDesc.innerText = "Sistem Pintu Air terkunci. Tunggu instruksi EWS.";
+                    btnGate.className = "w-full bg-slate-200 text-slate-400 font-bold py-3 rounded-lg transition text-xs uppercase cursor-not-allowed border border-slate-300";
+                    btnGate.innerText = "Pintu Air Terkunci";
+                    state.gateOpen = false;
+                    if(waterParticles) waterParticles.visible = false;
+                }
+                else if (state.ewsLevel === 1) {
+                    warnCenter.classList.remove('opacity-0');
+                    warnText.innerText = "SIAGA 1";
+                    warnText.className = "text-4xl sm:text-5xl font-black text-yellow-500 uppercase tracking-tighter mb-2 drop-shadow-md";
+                    warnSub.innerText = "Air naik. Persiapan evakuasi dini warga.";
+                    warnSub.className = "bg-yellow-100 text-yellow-800 font-bold px-4 sm:px-6 py-2 rounded-full tracking-wide text-xs sm:text-sm border border-yellow-300 shadow-sm max-w-md w-full";
+                    if (ewsStrobe) { ewsStrobe.color.setHex(0xffdd00); ewsStrobe.intensity = 5; }
+                } 
+                else if (state.ewsLevel === 2) {
+                    warnText.innerText = "WASPADA 2";
+                    warnText.className = "text-4xl sm:text-5xl font-black text-orange-500 uppercase tracking-tighter mb-2 drop-shadow-md";
+                    warnSub.innerText = "Segera evakuasi diri dan tinggalkan barang!";
+                    warnSub.className = "bg-orange-100 text-orange-800 font-bold px-4 sm:px-6 py-2 rounded-full tracking-wide text-xs sm:text-sm border border-orange-300 shadow-sm max-w-md w-full";
+                    if (ewsStrobe) { ewsStrobe.color.setHex(0xff6600); ewsStrobe.intensity = 8; }
+                }
+                else if (state.ewsLevel === 3) {
+                    warnText.innerText = "BAHAYA 3";
+                    warnText.className = "text-5xl sm:text-6xl font-black text-red-600 uppercase tracking-tighter mb-2 drop-shadow-lg blinking glow-red";
+                    warnSub.innerText = "TEKANAN KRITIS! BUKA PINTU AIR SEKARANG!";
+                    warnSub.className = "bg-red-600 text-white font-bold px-4 sm:px-6 py-2 rounded-full tracking-wide text-xs sm:text-sm border border-red-500 shadow-lg max-w-md w-full";
+                    if (ewsStrobe) { ewsStrobe.color.setHex(0xff0000); ewsStrobe.intensity = 15; }
+                    
+                    step3.classList.remove('opacity-50');
+                    step3.classList.replace('bg-slate-50', 'bg-red-50');
+                    step3.classList.replace('border-slate-200', 'border-red-200');
+                    actDesc.innerHTML = "<span class='text-red-600 font-bold'>Darurat:</span> Tekanan air (P) melebihi batas aman konstruksi bendungan. Tekan tombol di bawah!";
+                    
+                    if(!state.gateOpen) {
+                        btnGate.className = "w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-lg transition text-xs uppercase shadow-md shadow-red-500/40 animate-pulse";
+                        btnGate.innerText = "BUKA PINTU AIR";
+                    }
+                }
+            }
+        }
+
+        function initThreeJS() {
+            if(scene) return; 
+            const container = document.getElementById('webgl-container');
+            
+            scene = new THREE.Scene();
+            scene.background = colorSkyBlue;
+            scene.fog = new THREE.FogExp2(colorFogBlue, 0.0025);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 3000);
+            camera.position.set(-70, 50, 90); 
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); 
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxPolarAngle = Math.PI / 2 - 0.05;
+            controls.minDistance = 3; 
+            controls.maxDistance = 600;
+            controls.target.set(0, 15, -10);
+
+            buildLighting();
+            buildTerrainWithTrees();
+            buildDamAndGate();
+            buildSuramaduBridge();
+            buildEWS(); 
+            buildRealisticWater();
+            buildFishes();
+
+            window.addEventListener('resize', onWindowResize, false);
+            animate();
+        }
+
+        function buildLighting() {
+            hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.8);
+            hemiLight.position.set(0, 300, 0);
+            scene.add(hemiLight);
+
+            dirLight = new THREE.DirectionalLight(0xfffaed, 1.2);
+            dirLight.position.set(200, 300, -100);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 4096;
+            dirLight.shadow.mapSize.height = 4096;
+            dirLight.shadow.camera.near = 10;
+            dirLight.shadow.camera.far = 1000;
+            const d = 200;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            lightningLight = new THREE.PointLight(0xccddff, 0, 800);
+            lightningLight.position.set(0, 200, 0);
+            scene.add(lightningLight);
+        }
+
+        function buildTerrainWithTrees() {
+            const terrainGeo = new THREE.PlaneGeometry(1000, 1000, 128, 128);
+            terrainGeo.rotateX(-Math.PI / 2);
+            
+            const pos = terrainGeo.attributes.position;
+            const colors = [];
+            const colorGrass = new THREE.Color(0x4d7c3e); 
+            const colorRock = new THREE.Color(0x6a6a6a);
+            const colorDirt = new THREE.Color(0x483c30);
+            const treePositions = [];
+
+            for (let i = 0; i < pos.count; i++) {
+                const x = pos.getX(i);
+                const z = pos.getZ(i);
+                
+                let y = 0;
+                let absX = Math.abs(x);
+                if (absX > 25) {
+                    y = (absX - 25) * 0.8; 
+                    y += Math.sin(x * 0.1) * 4 + Math.cos(z * 0.1) * 4; 
+                } else {
+                    y = -12 + Math.random() * 2; 
+                }
+                pos.setY(i, y);
+
+                let vColor = new THREE.Color();
+                if (y < -5) {
+                    vColor.copy(colorDirt);
+                } else if (y > 25 && Math.random() > 0.5) {
+                    vColor.copy(colorRock);
+                } else {
+                    vColor.copy(colorGrass);
+                    if (y > 5 && y < 70 && Math.random() > 0.96 && (z < -30 || z > 30)) {
+                        treePositions.push({x, y, z});
+                    }
+                }
+                
+                vColor.r += (Math.random() - 0.5) * 0.05; 
+                vColor.g += (Math.random() - 0.5) * 0.05; 
+                vColor.b += (Math.random() - 0.5) * 0.05;
+                colors.push(vColor.r, vColor.g, vColor.b);
+            }
+            
+            terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            terrainGeo.computeVertexNormals();
+
+            const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+            const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+            terrain.receiveShadow = true;
+            scene.add(terrain);
+
+            const treeGroup = new THREE.Group();
+            const leafGeo = new THREE.ConeGeometry(3, 9, 5);
+            const trunkGeo = new THREE.CylinderGeometry(0.6, 0.8, 2.5, 5);
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x294320, roughness: 0.9 });
+            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d3827, roughness: 1 });
+
+            treePositions.forEach(p => {
+                const leaf = new THREE.Mesh(leafGeo, leafMat);
+                leaf.position.set(p.x, p.y + 4.5, p.z);
+                leaf.castShadow = true;
+                const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+                trunk.position.set(p.x, p.y + 1.25, p.z);
+                trunk.castShadow = true;
+
+                const scale = 0.7 + Math.random() * 0.5;
+                leaf.scale.set(scale, scale, scale);
+                trunk.scale.set(scale, scale, scale);
+                leaf.rotation.y = Math.random() * Math.PI;
+                treeGroup.add(leaf, trunk);
+            });
+            scene.add(treeGroup);
+            
+            const cityGroup = new THREE.Group();
+            cityGroup.position.set(0, 0, -350); 
+            const bGeo = new THREE.BoxGeometry(1, 1, 1);
+            const bMat = new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.6 });
+
+            for(let x = -200; x <= 200; x += 20) {
+                for(let z = -80; z <= 0; z += 25) {
+                    if (Math.random() > 0.4) {
+                        const height = 40 + Math.random() * 100;
+                        const w = 12 + Math.random() * 8;
+                        const b = new THREE.Mesh(bGeo, bMat);
+                        b.scale.set(w, height, w);
+                        b.position.set(x + Math.random() * 10, height / 2, z);
+                        b.castShadow = true; 
+                        b.receiveShadow = true;
+                        cityGroup.add(b);
+                    }
+                }
+            }
+            scene.add(cityGroup);
+        }
+
+        function createHDConcreteTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1024; canvas.height = 1024;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#b3b8ba'; 
+            ctx.fillRect(0, 0, 1024, 1024);
+            
+            for(let i=0; i<50000; i++) {
+                ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+                ctx.fillRect(Math.random()*1024, Math.random()*1024, 2, 2);
+            }
+            for(let i=0; i<100; i++) {
+                ctx.fillStyle = `rgba(30, 40, 30, ${Math.random()*0.12})`;
+                ctx.fillRect(Math.random()*1024, 0, Math.random()*20+5, 1024);
+            }
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(3, 3);
+            return tex;
+        }
+
+        function buildDamAndGate() {
+            const hdTex = createHDConcreteTexture();
+            const concreteMat = new THREE.MeshStandardMaterial({ 
+                color: 0xdddddd, map: hdTex, bumpMap: hdTex, bumpScale: 0.05, roughness: 0.9 
+            }); 
+            const damGroup = new THREE.Group();
+
+            const foundationGeo = new THREE.BoxGeometry(210, 40, 45);
+            const foundation = new THREE.Mesh(foundationGeo, concreteMat);
+            foundation.position.set(0, -20, 2.5);
+            foundation.castShadow = true;
+            foundation.receiveShadow = true;
+            damGroup.add(foundation);
+            
+            const chuteBaseGeo = new THREE.BoxGeometry(32, 30, 40);
+            const chuteBase = new THREE.Mesh(chuteBaseGeo, concreteMat);
+            chuteBase.position.set(0, -15, 40);
+            chuteBase.castShadow = true;
+            chuteBase.receiveShadow = true;
+            damGroup.add(chuteBase);
+
+            const wingGeo = new THREE.BoxGeometry(90, 50, 40);
+            const wingLeft = new THREE.Mesh(wingGeo, concreteMat);
+            wingLeft.position.set(-60, 25, 0);
+            wingLeft.castShadow = true; wingLeft.receiveShadow = true;
+            damGroup.add(wingLeft);
+
+            const wingRight = new THREE.Mesh(wingGeo, concreteMat);
+            wingRight.position.set(60, 25, 0);
+            wingRight.castShadow = true; wingRight.receiveShadow = true;
+            damGroup.add(wingRight);
+
+            for(let i=0; i<4; i++) {
+                const pier = new THREE.Mesh(new THREE.BoxGeometry(4, 52, 45), concreteMat);
+                pier.position.set(-15 + (i * 10), 26, 2.5); 
+                pier.castShadow = true; pier.receiveShadow = true;
+                damGroup.add(pier);
+            }
+
+            const garduGroup = new THREE.Group();
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 });
+            const floor = new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 8), floorMat);
+            floor.position.set(-15, 52.25, -14);
+            floor.castShadow = true; floor.receiveShadow = true;
+            garduGroup.add(floor);
+
+            const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.5, 8.5), roofMat);
+            roof.position.set(-15, 58, -14);
+            roof.castShadow = true; roof.receiveShadow = true;
+            garduGroup.add(roof);
+
+            const pillarMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.2 });
+            for(let px of [-17.5, -12.5]) {
+                for(let pz of [-11, -17]) {
+                    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 5.5), pillarMat);
+                    pillar.position.set(px, 55.25, pz);
+                    pillar.castShadow = true;
+                    garduGroup.add(pillar);
+                }
+            }
+            
+            const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.3, roughness: 0.1, transmission: 0.9 });
+            const glassBack = new THREE.Mesh(new THREE.BoxGeometry(5.8, 5.5, 0.1), glassMat);
+            glassBack.position.set(-15, 55.25, -10.8);
+            garduGroup.add(glassBack);
+            const glassLeft = new THREE.Mesh(new THREE.BoxGeometry(0.1, 5.5, 7.8), glassMat);
+            glassLeft.position.set(-17.8, 55.25, -14);
+            garduGroup.add(glassLeft);
+            
+            const mountMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 });
+            const mountHoriz = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 14), mountMat);
+            mountHoriz.rotation.x = Math.PI / 2;
+            mountHoriz.position.set(-15, 57.5, -18); 
+            garduGroup.add(mountHoriz);
+
+            const mountVert = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 2), mountMat);
+            mountVert.position.set(-15, 56.5, -24.5); 
+            garduGroup.add(mountVert);
+
+            damGroup.add(garduGroup);
+
+            const rulerGroup = new THREE.Group();
+            for(let i=0; i<40; i++) {
+                const isRed = i % 5 === 0;
+                const rMat = new THREE.MeshBasicMaterial({color: isRed ? 0xcc0000 : (i%2===0 ? 0xffffff : 0x111111)});
+                const tick = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1), rMat);
+                tick.position.set(0, i, 0);
+                rulerGroup.add(tick);
+            }
+            rulerGroup.position.set(7.1, 0, -20.01); 
+            rulerGroup.rotation.y = Math.PI;
+            damGroup.add(rulerGroup);
+
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 });
+            const road = new THREE.Mesh(new THREE.BoxGeometry(210, 1.5, 12), roadMat);
+            road.position.set(0, 50.75, -5); road.receiveShadow = true; damGroup.add(road);
+
+            const railMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }); 
+            const railFront = new THREE.Mesh(new THREE.BoxGeometry(210, 2.5, 0.5), railMat);
+            railFront.position.set(0, 52, 1); railFront.castShadow = true; damGroup.add(railFront);
+            const railBack = new THREE.Mesh(new THREE.BoxGeometry(210, 2.5, 0.5), railMat);
+            railBack.position.set(0, 52, -11); damGroup.add(railBack);
+
+            const chuteGroup = new THREE.Group();
+            for(let i=0; i<20; i++) {
+                const step = new THREE.Mesh(new THREE.BoxGeometry(28, 2, 4), concreteMat);
+                step.position.set(0, 20 - (i * 1.5), -2 + (i * 3)); 
+                step.receiveShadow = true; step.castShadow = true;
+                chuteGroup.add(step);
+            }
+            
+            const wallGeo = new THREE.BoxGeometry(2, 25, 65);
+            const wallLeft = new THREE.Mesh(wallGeo, concreteMat);
+            wallLeft.position.set(-15, 8, 25); wallLeft.rotation.x = -0.45; 
+            wallLeft.castShadow = true; wallLeft.receiveShadow = true;
+            
+            const wallRight = new THREE.Mesh(wallGeo, concreteMat);
+            wallRight.position.set(15, 8, 25); wallRight.rotation.x = -0.45;
+            wallRight.castShadow = true; wallRight.receiveShadow = true;
+            
+            chuteGroup.add(wallLeft, wallRight);
+            damGroup.add(chuteGroup);
+
+            gateGroup = new THREE.Group();
+            const gateMat = new THREE.MeshStandardMaterial({ color: 0xa92b2b, metalness: 0.4, roughness: 0.5 }); 
+            const ribMat = new THREE.MeshStandardMaterial({ color: 0x2e394b, metalness: 0.6, roughness: 0.4 }); 
+
+            for(let i=0; i<3; i++) {
+                const singleGate = new THREE.Group();
+                const plate = new THREE.Mesh(new THREE.BoxGeometry(6, 20, 1.5), gateMat);
+                plate.position.y = 10; plate.castShadow = true; singleGate.add(plate);
+                
+                for(let j=0; j<5; j++) {
+                    const rib = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1, 2.5), ribMat);
+                    rib.position.set(0, 3 + (j * 3.5), 0); rib.castShadow = true; singleGate.add(rib);
+                }
+                singleGate.position.set(-10 + (i * 10), 0, -4); 
+                gateGroup.add(singleGate);
+            }
+            damGroup.add(gateGroup);
+            scene.add(damGroup);
+
+            const holoGeo = new THREE.BoxGeometry(3, 1, 2);
+            const holoMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, wireframe: true, transparent: true, opacity: 0.9 });
+            hologramMesh = new THREE.Mesh(holoGeo, holoMat);
+            hologramMesh.position.set(-15, 55.5, -24.5); 
+            scene.add(hologramMesh);
+
+            sensorMesh = new THREE.Group();
+            const pcbMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7, metalness: 0.2 });
+            const pcb = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.2, 1.2), pcbMat);
+            sensorMesh.add(pcb);
+            
+            const cylMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.3, metalness: 0.8 });
+            const cylGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.6, 16);
+            
+            const txCyl = new THREE.Mesh(cylGeo, cylMat);
+            txCyl.position.set(-0.7, -0.4, 0); 
+            sensorMesh.add(txCyl);
+            
+            const rxCyl = new THREE.Mesh(cylGeo, cylMat);
+            rxCyl.position.set(0.7, -0.4, 0);
+            sensorMesh.add(rxCyl);
+
+            const led = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicMaterial({color: 0x3b82f6}));
+            led.position.set(0, 0.2, 0); 
+            sensorMesh.add(led);
+
+            sensorMesh.position.copy(hologramMesh.position);
+            sensorMesh.visible = false;
+            scene.add(sensorMesh);
+
+            const beamGeo = new THREE.CylinderGeometry(0.1, 3, 1, 16);
+            beamGeo.translate(0, -0.5, 0); 
+            const beamMat = new THREE.MeshBasicMaterial({
+                color: 0x00ffff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
+            });
+            sensorBeam = new THREE.Mesh(beamGeo, beamMat);
+            sensorBeam.position.set(-15, 55.5, -24.5); 
+            sensorBeam.visible = false; 
+            scene.add(sensorBeam);
+
+            for(let i=0; i<3; i++) {
+                const ringMat = new THREE.MeshBasicMaterial({
+                    color: 0x06b6d4, transparent: true, opacity: 0.8, side: THREE.DoubleSide
+                });
+                const ringGeo = new THREE.RingGeometry(0.4, 0.6, 32);
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = Math.PI / 2; 
+                ring.visible = false;
+                scene.add(ring);
+                pulseRings.push({ mesh: ring, progress: i * 0.33 });
+            }
+        }
+
+        function buildSuramaduBridge() {
+            const bridgeGroup = new THREE.Group();
+            
+            const railGroup = new THREE.Group();
+            
+            const railDeckGeo = new THREE.BoxGeometry(500, 2.5, 8);
+            const railDeckMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 });
+            const railDeck = new THREE.Mesh(railDeckGeo, railDeckMat);
+            railDeck.position.set(0, 105, -70);
+            railDeck.receiveShadow = true;
+            railGroup.add(railDeck);
+
+            const barrierGeo = new THREE.BoxGeometry(500, 1.5, 0.5);
+            const barrier1 = new THREE.Mesh(barrierGeo, railDeckMat);
+            barrier1.position.set(0, 106.5, -66.25);
+            const barrier2 = new THREE.Mesh(barrierGeo, railDeckMat);
+            barrier2.position.set(0, 106.5, -73.75);
+            railGroup.add(barrier1, barrier2);
+
+            const trackGeo = new THREE.BoxGeometry(500, 0.2, 0.4);
+            const trackMat = new THREE.MeshStandardMaterial({color: 0x555555, metalness: 0.8});
+            const track1 = new THREE.Mesh(trackGeo, trackMat);
+            track1.position.set(0, 106.35, -68.5);
+            const track2 = new THREE.Mesh(trackGeo, trackMat);
+            track2.position.set(0, 106.35, -71.5);
+            railGroup.add(track1, track2);
+
+            const railPillarGeo = new THREE.CylinderGeometry(1.8, 1.8, 110, 16);
+            for(let x = -200; x <= 200; x += 40) {
+                const pillar = new THREE.Mesh(railPillarGeo, railDeckMat);
+                pillar.position.set(x, 50, -70);
+                pillar.castShadow = true;
+                railGroup.add(pillar);
+            }
+            scene.add(railGroup);
+
+            whooshTrain = new THREE.Group();
+            const trainMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.2 }); 
+            const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }); 
+            const glassMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1, metalness: 0.8 }); 
+
+            const createTrainCar = (xOffset, isHead = false, isTail = false) => {
+                const carGroup = new THREE.Group();
+                
+                const body = new THREE.Mesh(new THREE.BoxGeometry(16, 3.5, 3.5), trainMat);
+                body.position.set(0, 1.75, 0);
+                body.castShadow = true;
+                
+                const stripe = new THREE.Mesh(new THREE.BoxGeometry(16.1, 0.4, 3.6), redStripeMat);
+                stripe.position.set(0, 1.0, 0);
+                
+                const windows = new THREE.Mesh(new THREE.BoxGeometry(15, 1.2, 3.6), glassMat);
+                windows.position.set(0, 2.2, 0);
+                
+                carGroup.add(body, stripe, windows);
+
+                if (isHead) {
+                    const noseGroup = new THREE.Group();
+                    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 1.75, 6, 16), trainMat);
+                    nose.rotation.z = -Math.PI / 2;
+                    nose.position.set(11, 1.75, 0);
+                    
+                    const noseStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 1.76, 6, 16), redStripeMat);
+                    noseStripe.rotation.z = -Math.PI / 2;
+                    noseStripe.position.set(11, 1.0, 0);
+                    noseStripe.scale.set(1, 1, 0.15); 
+                    
+                    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3.2), glassMat);
+                    cockpit.position.set(8.5, 2.5, 0);
+                    
+                    noseGroup.add(nose, noseStripe, cockpit);
+                    carGroup.add(noseGroup);
+                }
+                
+                if (isTail) {
+                    const noseGroup = new THREE.Group();
+                    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 1.75, 6, 16), trainMat);
+                    nose.rotation.z = Math.PI / 2; 
+                    nose.position.set(-11, 1.75, 0);
+                    
+                    const noseStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 1.76, 6, 16), redStripeMat);
+                    noseStripe.rotation.z = Math.PI / 2;
+                    noseStripe.position.set(-11, 1.0, 0);
+                    noseStripe.scale.set(1, 1, 0.15); 
+                    
+                    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 3.2), glassMat);
+                    cockpit.position.set(-8.5, 2.5, 0);
+                    
+                    noseGroup.add(nose, noseStripe, cockpit);
+                    carGroup.add(noseGroup);
+                }
+
+                carGroup.position.set(xOffset, 0, 0);
+                return carGroup;
+            };
+
+            whooshTrain.add(createTrainCar(24, true, false));  
+            whooshTrain.add(createTrainCar(8, false, false));   
+            whooshTrain.add(createTrainCar(-8, false, false));  
+            whooshTrain.add(createTrainCar(-24, false, true));  
+
+            whooshTrain.position.set(-400, 106.25, -70); 
+            whooshTrain.userData = { speed: 4.5 }; 
+            scene.add(whooshTrain);
+
+            const deckGeo = new THREE.BoxGeometry(500, 3.5, 26);
+            const deckMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.8 });
+            const deck = new THREE.Mesh(deckGeo, deckMat);
+            deck.position.set(0, 95, -50); 
+            deck.receiveShadow = true; 
+            bridgeGroup.add(deck);
+
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+            for(let x = -240; x <= 240; x += 10) {
+                const line = new THREE.Mesh(new THREE.BoxGeometry(5, 0.2, 0.6), lineMat);
+                line.position.set(x, 96.8, -50);
+                bridgeGroup.add(line);
+            }
+
+            const fenceMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, metalness: 0.6, roughness: 0.4 });
+            const buildFence = (zPos) => {
+                const railTop = new THREE.Mesh(new THREE.BoxGeometry(500, 0.4, 0.4), fenceMat);
+                railTop.position.set(0, 98.5, zPos); 
+                bridgeGroup.add(railTop);
+                
+                const railMid = new THREE.Mesh(new THREE.BoxGeometry(500, 0.3, 0.3), fenceMat);
+                railMid.position.set(0, 97.5, zPos); 
+                bridgeGroup.add(railMid);
+                
+                for(let x = -245; x <= 245; x += 5) {
+                    const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2, 0.4), fenceMat);
+                    post.position.set(x, 97.75, zPos); 
+                    bridgeGroup.add(post);
+                }
+            };
+            buildFence(-62.5); 
+            buildFence(-37.5); 
+
+            const towerMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.4 }); 
+            const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 }); 
+
+            const createTower = (xPos) => {
+                const tower = new THREE.Group();
+                const p1 = new THREE.Mesh(new THREE.BoxGeometry(7, 150, 7), towerMat); p1.position.set(0, 75, -15); p1.castShadow = true;
+                const p2 = new THREE.Mesh(new THREE.BoxGeometry(7, 150, 7), towerMat); p2.position.set(0, 75, 15); p2.castShadow = true;
+                
+                const accent1 = new THREE.Mesh(new THREE.BoxGeometry(7.2, 10, 7.2), redMat); accent1.position.set(0, 130, -15);
+                const accent2 = new THREE.Mesh(new THREE.BoxGeometry(7.2, 10, 7.2), redMat); accent2.position.set(0, 130, 15);
+
+                const c1 = new THREE.Mesh(new THREE.BoxGeometry(7, 7, 37), towerMat); c1.position.set(0, 91, 0); c1.castShadow = true; 
+                const c2 = new THREE.Mesh(new THREE.BoxGeometry(7, 7, 37), towerMat); c2.position.set(0, 140, 0); c2.castShadow = true; 
+                
+                tower.add(p1, p2, accent1, accent2, c1, c2);
+                tower.position.set(xPos, 0, -50); 
+                return tower;
+            };
+
+            bridgeGroup.add(createTower(-110)); 
+            bridgeGroup.add(createTower(110));
+
+            const cableMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness:0.3 }); 
+            const createCable = (xStart, yStart, zStart, xEnd, yEnd, zEnd) => {
+                const distance = new THREE.Vector3(xStart, yStart, zStart).distanceTo(new THREE.Vector3(xEnd, yEnd, zEnd));
+                const cylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, distance, 8), cableMat);
+                cylinder.position.set((xStart + xEnd)/2, (yStart + yEnd)/2, (zStart + zEnd)/2);
+                cylinder.lookAt(xEnd, yEnd, zEnd);
+                cylinder.rotateX(Math.PI / 2); cylinder.castShadow = true; bridgeGroup.add(cylinder);
+            };
+
+            for(let i=1; i<=6; i++) {
+                let d = i * 22; let h = 145 - (i * 6); 
+                createCable(-110, h, -65, -110 - d, 96, -62); createCable(-110, h, -35, -110 - d, 96, -38);
+                createCable(-110, h, -65, -110 + d, 96, -62); createCable(-110, h, -35, -110 + d, 96, -38);
+                createCable(110, h, -65, 110 - d, 96, -62); createCable(110, h, -35, 110 - d, 96, -38);
+                createCable(110, h, -65, 110 + d, 96, -62); createCable(110, h, -35, 110 + d, 96, -38);
+            }
+            scene.add(bridgeGroup);
+
+            const carColors = [0xef4444, 0x3b82f6, 0xffffff, 0x10b981, 0x475569];
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 });
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 });
+            const windowMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 });
+
+            for(let i=0; i<12; i++) {
+                const carGroup = new THREE.Group();
+                const isForward = i % 2 === 0; 
+                const bodyMat = new THREE.MeshStandardMaterial({ color: carColors[i % 5], roughness: 0.3, metalness: 0.4 });
+                
+                const chassis = new THREE.Mesh(new THREE.BoxGeometry(7.5, 1.5, 3.2), bodyMat);
+                chassis.position.y = 1.2; chassis.castShadow = true; carGroup.add(chassis);
+
+                const cabin = new THREE.Mesh(new THREE.BoxGeometry(4, 1.2, 2.8), windowMat);
+                cabin.position.set(-0.5, 2.5, 0); cabin.castShadow = true; carGroup.add(cabin);
+
+                const roof = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.1, 3), bodyMat);
+                roof.position.set(-0.5, 3.1, 0); carGroup.add(roof);
+
+                const createWheel = (x, z) => {
+                    const wheelGroup = new THREE.Group();
+                    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.5, 16), wheelMat);
+                    tire.rotation.x = Math.PI / 2;
+                    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.55, 8), rimMat);
+                    rim.rotation.x = Math.PI / 2;
+                    wheelGroup.add(tire, rim); wheelGroup.position.set(x, 0.7, z); return wheelGroup;
+                };
+                
+                carGroup.add(createWheel(2.2, 1.6), createWheel(2.2, -1.6), createWheel(-2.2, 1.6), createWheel(-2.2, -1.6));
+
+                const hlMat = new THREE.MeshBasicMaterial({color: 0xffffee}); 
+                const tlMat = new THREE.MeshBasicMaterial({color: 0xff0000}); 
+                
+                const hl1 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.4), hlMat); hl1.position.set(3.76, 1.3, 1); hl1.rotation.y = Math.PI/2;
+                const hl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.4), hlMat); hl2.position.set(3.76, 1.3, -1); hl2.rotation.y = Math.PI/2;
+                const tl1 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), tlMat); tl1.position.set(-3.76, 1.3, 1); tl1.rotation.y = -Math.PI/2;
+                const tl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), tlMat); tl2.position.set(-3.76, 1.3, -1); tl2.rotation.y = -Math.PI/2;
+                
+                carGroup.add(hl1, hl2, tl1, tl2);
+
+                if(!isForward) { carGroup.rotation.y = Math.PI; } 
+                carGroup.position.set((Math.random() * 400) - 200, 96.75, isForward ? -42 : -58);
+                carGroup.userData = { speed: isForward ? (0.8 + Math.random() * 0.5) : -(0.8 + Math.random() * 0.5) };
+                scene.add(carGroup); vehicles.push(carGroup);
+            }
+        }
+
+        function buildEWS() {
+            const ewsGroup = new THREE.Group();
+            ewsGroup.position.set(-30, 51.5, 0); 
+            
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 22), new THREE.MeshStandardMaterial({ color: 0xb0b8c4, metalness:0.8, roughness:0.3 }));
+            pole.position.y = 11; pole.castShadow = true; ewsGroup.add(pole);
+            
+            const solar = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 5), new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness:0.8, roughness:0.2 }));
+            solar.position.set(0, 22, 0); solar.rotation.x = -Math.PI / 5; ewsGroup.add(solar);
+
+            const sirenMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness:0.5 });
+            for(let i=0; i<4; i++) { 
+                const siren = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 1.4, 3, 20), sirenMat);
+                siren.position.set(0, 18, 0); siren.rotation.z = Math.PI / 2; siren.rotation.x = i * (Math.PI / 2);
+                siren.translateX(1.5); ewsGroup.add(siren);
+            }
+
+            panelBoxGroup = new THREE.Group(); 
+            panelBoxGroup.position.set(0, 6, 1.2); 
+            ewsGroup.add(panelBoxGroup);
+
+            const casingMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.6, metalness: 0.4 });
+            
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.4, 0.1), casingMat);
+            backWall.position.z = -0.55;
+            panelBoxGroup.add(backWall);
+
+            const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.4, 1.2), casingMat);
+            leftWall.position.set(-2.3, 0, 0);
+            panelBoxGroup.add(leftWall);
+
+            const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.4, 1.2), casingMat);
+            rightWall.position.set(2.3, 0, 0);
+            panelBoxGroup.add(rightWall);
+
+            const topWall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 1.2), casingMat);
+            topWall.position.set(0, 1.7, 0);
+            panelBoxGroup.add(topWall);
+
+            const bottomWall = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.1, 1.2), casingMat);
+            bottomWall.position.set(0, -1.7, 0);
+            panelBoxGroup.add(bottomWall);
+
+            for(let i=0; i<3; i++) {
+                const gland = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.3), new THREE.MeshStandardMaterial({color: 0x333333}));
+                gland.position.set(-1.0 + i*1.0, -1.8, -0.2);
+                panelBoxGroup.add(gland);
+            }
+
+            panelDoor = new THREE.Group();
+            panelDoor.position.set(-2.3, 0, 0.6); 
+            const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(4.6, 3.4, 0.1), casingMat);
+            doorMesh.position.set(2.3, 0, 0); 
+            
+            const warningSticker = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.8), new THREE.MeshBasicMaterial({color: 0xef4444}));
+            warningSticker.position.set(2.3, 0, 0.06);
+            panelDoor.add(doorMesh, warningSticker);
+            panelBoxGroup.add(panelDoor);
+
+            const ductMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 });
+            const ductVert = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.8, 0.15), ductMat);
+            ductVert.position.set(-0.3, 0, -0.45); 
+            panelBoxGroup.add(ductVert);
+
+            const ductHorizTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.3, 0.15), ductMat);
+            ductHorizTop.position.set(-0.3, 0.2, -0.45); 
+            panelBoxGroup.add(ductHorizTop);
+
+            const ductHorizBot = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.3, 0.15), ductMat);
+            ductHorizBot.position.set(-0.3, -0.6, -0.45); 
+            panelBoxGroup.add(ductHorizBot);
+
+            const dinRail = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.2, 0.05), new THREE.MeshStandardMaterial({color: 0x94a3b8, metalness: 0.8}));
+            dinRail.position.set(0, 0.2, -0.45);
+            panelBoxGroup.add(dinRail);
+
+            panelComponents = []; 
+            function createHitbox(group, w, h, d, data) {
+                const hitbox = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, h, d), 
+                    new THREE.MeshBasicMaterial({transparent: true, opacity: 0, depthWrite: false})
+                );
+                hitbox.userData = data;
+                group.add(hitbox);
+                panelComponents.push(hitbox);
+            }
+
+            function createStaticWire(x, y, z, rotZ, length, color) {
+                const wire = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.04, 0.04, length, 8), 
+                    new THREE.MeshBasicMaterial({color: color})
+                );
+                wire.position.set(x, y, z);
+                wire.rotation.z = rotZ;
+                panelBoxGroup.add(wire);
+                staticWires.push(wire); 
+            }
+
+            const nodeGeo = new THREE.SphereGeometry(0.18, 16, 16);
+            const nodeMat = new THREE.MeshBasicMaterial({color: 0xffffff});
+            function createNode(id, x, y, z) {
+                const node = new THREE.Mesh(nodeGeo, nodeMat.clone());
+                node.position.set(x, y, z); 
+                node.userData = { id: id, isNode: true };
+                node.visible = false; 
+                panelBoxGroup.add(node);
+                wiringNodes.push(node);
+            }
+            
+            // 1. SCC
+            const sccGroup = new THREE.Group();
+            const sccBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.1), new THREE.MeshStandardMaterial({color: 0x222222}));
+            const sccFront = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.6, 0.1), new THREE.MeshStandardMaterial({color: 0x0ea5e9}));
+            sccFront.position.set(0, 0.1, 0.05);
+            const sccScreen = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.05), new THREE.MeshStandardMaterial({color: 0x84cc16}));
+            sccScreen.position.set(-0.2, 0.15, 0.1);
+            const usb1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.05), new THREE.MeshStandardMaterial({color: 0xcccccc}));
+            usb1.position.set(0.3, 0.2, 0.1);
+            const usb2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 0.05), new THREE.MeshStandardMaterial({color: 0xcccccc}));
+            usb2.position.set(0.5, 0.2, 0.1);
+            
+            sccGroup.add(sccBase, sccFront, sccScreen, usb1, usb2);
+            sccGroup.position.set(-1.4, 0.8, -0.4);
+            createHitbox(sccGroup, 1.4, 0.9, 0.2, {
+                title: "Solar Charge Controller (SCC)", 
+                desc: "Mengatur arus tegangan dari panel surya ke baterai VRLA, mencegah overcharging dan mengelola distribusi daya ke seluruh modul EWS.", 
+                icon: "⚡"
+            });
+            panelBoxGroup.add(sccGroup);
+            
+            // 2. ESP32
+            const espGroup = new THREE.Group();
+            const espPcb = new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.0, 0.05), new THREE.MeshStandardMaterial({color: 0x111111, roughness: 0.9}));
+            const espChip = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.1), new THREE.MeshStandardMaterial({color: 0x94a3b8, metalness: 0.5}));
+            espChip.position.set(0, 0.1, 0.05);
+            const espAntenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.4), new THREE.MeshStandardMaterial({color: 0x222222}));
+            espAntenna.position.set(0.2, 0.6, 0.05);
+            const pinsL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.08), new THREE.MeshStandardMaterial({color: 0xaaaaaa}));
+            pinsL.position.set(-0.3, 0, 0.05);
+            const pinsR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.08), new THREE.MeshStandardMaterial({color: 0xaaaaaa}));
+            pinsR.position.set(0.3, 0, 0.05);
+            
+            espGroup.add(espPcb, espChip, espAntenna, pinsL, pinsR);
+            espGroup.position.set(0.0, 0.8, -0.4);
+            createHitbox(espGroup, 0.7, 1.0, 0.2, {
+                title: "Mikrokontroler (ESP32 Dev Kit)", 
+                desc: "Otak utama EWS. Membaca data ultrasonik, mengkalkulasi logika aktuator, dan dilengkapi built-in Wi-Fi/Bluetooth untuk telemetri nirkabel.", 
+                icon: "🎛️"
+            });
+            panelBoxGroup.add(espGroup);
+            
+            createNode('esp_vcc', -0.1, 1.1, -0.1);
+            createNode('esp_data', 0.1, 1.1, -0.1);
+            createNode('esp_rx', 0.2, 1.1, -0.1);
+            
+            createStaticWire(-0.15, 0.8, -0.4, Math.PI/2, 0.3, 0xef4444); 
+            createStaticWire(-0.15, 0.7, -0.4, Math.PI/2, 0.3, 0x111111); 
+            
+            // 3. Step-down LM2596
+            const sdGroup = new THREE.Group();
+            const sdPcb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.05), new THREE.MeshStandardMaterial({color: 0x1d4ed8}));
+            const sdInd = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.2), new THREE.MeshStandardMaterial({color: 0x111111}));
+            sdInd.rotation.x = Math.PI/2; sdInd.position.set(0.2, 0, 0.1);
+            const sdTrim = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.15), new THREE.MeshStandardMaterial({color: 0x0ea5e9}));
+            sdTrim.position.set(-0.2, 0.1, 0.1);
+            const sdChip = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), new THREE.MeshStandardMaterial({color: 0x222222}));
+            sdChip.position.set(-0.1, -0.1, 0.05);
+            
+            sdGroup.add(sdPcb, sdInd, sdTrim, sdChip);
+            sdGroup.position.set(-0.2, -0.2, -0.4);
+            createHitbox(sdGroup, 0.8, 0.4, 0.2, {
+                title: "Step-Down Buck Converter (LM2596)", 
+                desc: "Menurunkan tegangan 12V dari baterai/SCC menjadi 5V yang aman untuk menyalakan modul Mikrokontroler ESP32 secara stabil.", 
+                icon: "🔋"
+            });
+            panelBoxGroup.add(sdGroup);
+            
+            createNode('psu_vcc', -0.1, -0.1, -0.1);
+            createStaticWire(-0.2, 0.0, -0.4, Math.PI/2, 0.4, 0xef4444); 
+            
+            // 4. Terminal Blocks
+            const tbGroup = new THREE.Group();
+            for(let i=0; i<6; i++) {
+                const isGreen = i < 2; 
+                const bG = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.4, 0.2), new THREE.MeshStandardMaterial({color: isGreen ? 0x10b981 : 0x94a3b8}));
+                bG.position.set(i*0.16, 0, 0); 
+                tbGroup.add(bG);
+                const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.05), new THREE.MeshStandardMaterial({color: 0xcccccc, metalness:0.8}));
+                screw.rotation.x = Math.PI/2;
+                screw.position.set(i*0.16, 0, 0.1);
+                tbGroup.add(screw);
+            }
+            tbGroup.position.set(0.6, 0.2, -0.4);
+            createHitbox(tbGroup, 1.2, 0.4, 0.2, {
+                title: "Terminal Blocks (DIN Rail)", 
+                desc: "Konektor modular industri untuk menyambungkan kabel sensor eksteral, aktuator, dan power tanpa solder, sehingga rapi dan aman.", 
+                icon: "🚥"
+            });
+            panelBoxGroup.add(tbGroup);
+            
+            createNode('tb_sensor', 1.0, 0.2, -0.1);
+            createStaticWire(0.65, 0.2, -0.4, -Math.PI/4, 0.4, 0x10b981); 
+            
+            // 5. Relay Module
+            const relayGroup = new THREE.Group();
+            const relayPcb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.05), new THREE.MeshStandardMaterial({color: 0x1d4ed8}));
+            const relayBox1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.2), new THREE.MeshStandardMaterial({color: 0x0284c7, roughness: 0.4}));
+            relayBox1.position.set(-0.2, 0.05, 0.1);
+            const relayBox2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.2), new THREE.MeshStandardMaterial({color: 0x0284c7, roughness: 0.4}));
+            relayBox2.position.set(0.2, 0.05, 0.1);
+            const relayTerm = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 0.2), new THREE.MeshStandardMaterial({color: 0x10b981}));
+            relayTerm.position.set(0, -0.2, 0.1);
+            
+            relayGroup.add(relayPcb, relayBox1, relayBox2, relayTerm);
+            relayGroup.position.set(1.6, 0.8, -0.4);
+            createHitbox(relayGroup, 0.8, 0.6, 0.2, {
+                title: "2-Channel Relay Module", 
+                desc: "Saklar mekanis yang dikendalikan oleh ESP32 untuk menyalakan 12V Siren & Strobe Light secara aman tanpa merusak sirkuit 5V.", 
+                icon: "🔌"
+            });
+            panelBoxGroup.add(relayGroup);
+            
+            createNode('relay_in', 1.6, 0.7, -0.1);
+            createStaticWire(1.0, 0.8, -0.4, -Math.PI/6, 0.6, 0xfacc15); 
+
+            // 6. Batteries (VRLA)
+            const batGroup = new THREE.Group();
+            const batMat = new THREE.MeshStandardMaterial({color: 0x111111, roughness: 0.8});
+            const lblMat = new THREE.MeshStandardMaterial({color: 0x475569});
+            
+            const b1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.7), batMat);
+            b1.position.set(-0.8, -1.2, -0.1);
+            const l1 = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.6), lblMat);
+            l1.position.set(-0.8, -1.2, 0.26);
+            const termRed1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1), new THREE.MeshStandardMaterial({color: 0xef4444}));
+            termRed1.position.set(-1.1, -0.65, 0.1);
+            const termBlk1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1), new THREE.MeshStandardMaterial({color: 0x3b82f6}));
+            termBlk1.position.set(-0.5, -0.65, 0.1);
+
+            const b2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 0.7), batMat);
+            b2.position.set(0.8, -1.2, -0.1);
+            const l2 = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.6), lblMat);
+            l2.position.set(0.8, -1.2, 0.26);
+            const termRed2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1), new THREE.MeshStandardMaterial({color: 0xef4444}));
+            termRed2.position.set(0.5, -0.65, 0.1);
+            const termBlk2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.1), new THREE.MeshStandardMaterial({color: 0x3b82f6}));
+            termBlk2.position.set(1.1, -0.65, 0.1);
+            
+            batGroup.add(b1, l1, termRed1, termBlk1, b2, l2, termRed2, termBlk2);
+            createHitbox(batGroup, 3.0, 1.0, 0.8, {
+                title: "12V 7Ah VRLA Battery (x2)", 
+                desc: "Bank daya cadangan. Menyimpan energi dari panel surya dan menyuplai seluruh EWS saat badai memutus jaringan listrik utama.", 
+                icon: "🔋"
+            });
+            panelBoxGroup.add(batGroup);
+            
+            createStaticWire(-1.0, -0.7, -0.3, Math.PI/2, 0.5, 0xef4444); 
+            createStaticWire(-0.5, -0.7, -0.3, Math.PI/2, 0.5, 0x111111); 
+
+            ewsStrobe = new THREE.PointLight(0xff0000, 0, 200); ewsStrobe.position.set(0, 23, 0);
+            const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent:true, opacity:0.9 });
+            const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 20), bulbMat);
+            ewsStrobe.add(bulb); ewsStrobe.userData.mat = bulbMat; ewsGroup.add(ewsStrobe);
+            scene.add(ewsGroup);
+        }
+
+        function buildRealisticWater() {
+            const waterMat = new THREE.MeshPhysicalMaterial({ 
+                color: 0x3b82f6, metalness: 0.1, roughness: 0.1, transmission: 0.6, ior: 1.33,
+                clearcoat: 0.8, clearcoatRoughness: 0.1, transparent: true, opacity: 0.9, side: THREE.DoubleSide
+            });
+
+            waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(400, 300, 64, 64), waterMat);
+            waterMesh.rotation.x = -Math.PI / 2; waterMesh.position.set(0, 25, -150); 
+            scene.add(waterMesh);
+            waterMesh.userData.originalPositions = waterMesh.geometry.attributes.position.array.slice();
+
+            riverMesh = new THREE.Mesh(new THREE.PlaneGeometry(250, 400, 40, 40), waterMat);
+            riverMesh.rotation.x = -Math.PI / 2; riverMesh.position.set(0, -10.5, 200); 
+            scene.add(riverMesh);
+            riverMesh.userData.originalPositions = riverMesh.geometry.attributes.position.array.slice();
+
+            const partCount = 5000; 
+            const partGeo = new THREE.BufferGeometry();
+            const posArray = new Float32Array(partCount * 3);
+            const velArray = new Float32Array(partCount * 3); 
+
+            for(let i=0; i<partCount; i++) {
+                resetParticle(i, posArray, velArray, true);
+            }
+            
+            partGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+            partGeo.setAttribute('velocity', new THREE.BufferAttribute(velArray, 3));
+            
+            const canvas = document.createElement('canvas'); canvas.width = 32; canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+            gradient.addColorStop(0, 'rgba(255,255,255,1)'); gradient.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = gradient; ctx.fillRect(0,0,32,32);
+            const tex = new THREE.CanvasTexture(canvas);
+
+            const partMat = new THREE.PointsMaterial({ 
+                color: 0xffffff, size: 2.2, transparent: true, opacity: 0.5, 
+                blending: THREE.AdditiveBlending, map: tex, depthWrite: false 
+            });
+            
+            waterParticles = new THREE.Points(partGeo, partMat); waterParticles.visible = false;
+            scene.add(waterParticles);
+        }
+
+        function buildFishes() {
+            fishArray = [];
+            const fishColors = [0xff9900, 0xff5500, 0xeeeeee, 0x333333]; 
+            const bodyGeo = new THREE.SphereGeometry(0.5, 16, 8);
+            const tailGeo = new THREE.ConeGeometry(0.4, 0.8, 4);
+
+            for(let i=0; i<40; i++) {
+                const singleFish = new THREE.Group();
+                const color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                const fishMat = new THREE.MeshStandardMaterial({ color: color, roughness: 0.3, metalness: 0.1 });
+                
+                const body = new THREE.Mesh(bodyGeo, fishMat);
+                body.scale.set(1.5, 0.8, 0.4); 
+                singleFish.add(body);
+
+                const tail = new THREE.Mesh(tailGeo, fishMat);
+                tail.position.set(-0.8, 0, 0);
+                tail.rotation.z = -Math.PI / 2;
+                tail.rotation.x = Math.PI / 4; 
+                singleFish.add(tail);
+
+                singleFish.position.set(
+                    (Math.random() - 0.5) * 100, 
+                    15 + Math.random() * 5, 
+                    -30 - Math.random() * 100
+                );
+
+                singleFish.userData = {
+                    speed: 0.05 + Math.random() * 0.05,
+                    angle: Math.random() * Math.PI * 2,
+                    turnSpeed: (Math.random() - 0.5) * 0.02,
+                    baseY: singleFish.position.y
+                };
+
+                scene.add(singleFish);
+                fishArray.push(singleFish);
+            }
+        }
+
+        function resetParticle(index, posArray, velArray, isInit = false) {
+            const gateCols = [-10, 0, 10]; 
+            const gX = gateCols[Math.floor(Math.random() * 3)];
+            
+            posArray[index * 3] = gX + (Math.random() - 0.5) * 5.5; 
+            posArray[index * 3 + 1] = 20 + Math.random() * 3;   
+            posArray[index * 3 + 2] = -5 + Math.random() * 2;   
+
+            velArray[index * 3] = (Math.random() - 0.5) * 0.2;
+            velArray[index * 3 + 1] = isInit ? -(Math.random() * 3) : 0; 
+            velArray[index * 3 + 2] = 0.5 + Math.random() * 0.8; 
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        const clock = new THREE.Clock();
+        let flashTimer = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            
+            // === LOGIKA LERP KAMERA MULTI-FOKUS ===
+            if (state.isFocusingPanel) {
+                camera.position.lerp(new THREE.Vector3(-31.5, 57.5, 6.0), 0.05); 
+                controls.target.lerp(new THREE.Vector3(-31.0, 57.5, 1.2), 0.05); 
+                if (panelDoor) panelDoor.rotation.y = THREE.MathUtils.lerp(panelDoor.rotation.y, -Math.PI / 1.5, 0.05);
+            }
+            else if (state.isFocusingSensor) {
+                camera.position.lerp(new THREE.Vector3(-8, 58, -17), 0.05);
+                controls.target.lerp(new THREE.Vector3(-15, 52, -24.5), 0.05);
+                if (panelDoor) panelDoor.rotation.y = THREE.MathUtils.lerp(panelDoor.rotation.y, 0, 0.05);
+            } 
+            else {
+                if (panelDoor) panelDoor.rotation.y = THREE.MathUtils.lerp(panelDoor.rotation.y, 0, 0.05);
+                if (state.isReturning && state.savedPos && state.savedTarget) {
+                    camera.position.lerp(state.savedPos, 0.05);
+                    controls.target.lerp(state.savedTarget, 0.05);
+                    if (camera.position.distanceTo(state.savedPos) < 0.5 && controls.target.distanceTo(state.savedTarget) < 0.5) {
+                        state.isReturning = false;
+                    }
+                }
+            }
+            controls.update(); 
+
+            // Update node berdenyut saat mode wiring
+            if (state.isWiringMode) {
+                wiringNodes.forEach(n => {
+                    if(n !== state.selectedNode) {
+                        n.material.color.setHex(0xffffff);
+                        n.scale.set(1 + Math.sin(time*5)*0.3, 1 + Math.sin(time*5)*0.3, 1 + Math.sin(time*5)*0.3);
+                    }
+                });
+            }
+
+            if (state.gateOpen && state.waterLevel > 0) {
+                state.waterLevel -= 0.15; 
+                if (state.waterLevel < 0) state.waterLevel = 0;
+                updateUIFromState();
+            }
+
+            const weatherRatio = state.waterLevel / 100; 
+            scene.background.lerpColors(colorSkyBlue, colorSkyStorm, weatherRatio);
+            scene.fog.color.lerpColors(colorFogBlue, colorFogStorm, weatherRatio);
+            scene.fog.density = 0.0025 + (weatherRatio * 0.005); 
+            dirLight.intensity = 1.2 - (weatherRatio * 1.0); 
+            hemiLight.intensity = 0.8 - (weatherRatio * 0.5);
+
+            if (state.ewsLevel === 3 && Math.random() > 0.97) {
+                lightningLight.intensity = 1000 + Math.random() * 1500;
+                lightningLight.position.set((Math.random() - 0.5) * 300, 200, (Math.random() - 0.5) * 300);
+            } else {
+                lightningLight.intensity = Math.max(0, lightningLight.intensity - 80); 
+            }
+
+            if(hologramMesh && !state.sensorPlaced) {
+                hologramMesh.rotation.y += 0.04; 
+                hologramMesh.rotation.x = Math.sin(time * 2) * 0.2;
+                hologramMesh.material.opacity = (Math.sin(time * 6) + 1) / 2 * 0.7 + 0.3;
+            }
+
+            if (state.sensorPlaced && sensorBeam && waterMesh) {
+                const sensorY = 55.5; 
+                const waterY = waterMesh.position.y;
+                const distanceToWater = sensorY - waterY;
+                sensorBeam.scale.y = distanceToWater; 
+                sensorBeam.material.opacity = 0.1 + Math.sin(time * 10) * 0.05;
+
+                pulseRings.forEach(pr => {
+                    pr.mesh.visible = true;
+                    pr.progress += 0.01;
+                    if (pr.progress > 1) pr.progress = 0;
+
+                    let currentY, scale;
+                    if (pr.progress < 0.5) {
+                        const p = pr.progress * 2; 
+                        currentY = sensorY - (distanceToWater * p);
+                        scale = 1 + (p * 3); 
+                        pr.mesh.material.color.setHex(0x06b6d4); 
+                        pr.mesh.material.opacity = 1 - p; 
+                    } else {
+                        const p = (pr.progress - 0.5) * 2; 
+                        currentY = waterY + (distanceToWater * p);
+                        scale = 4 - (p * 3); 
+                        pr.mesh.material.color.setHex(0x10b981); 
+                        pr.mesh.material.opacity = 1 - p; 
+                    }
+
+                    pr.mesh.position.set(-15, currentY, -24.5);
+                    pr.mesh.scale.set(scale, scale, 1);
+                });
+            }
+
+            if (waterMesh) {
+                const pos = waterMesh.geometry.attributes.position;
+                const orig = waterMesh.userData.originalPositions;
+                for (let i = 0; i < pos.count; i++) {
+                    pos.setZ(i, Math.sin(orig[i * 3] * 0.08 + time * 1.2) * 1.2 + Math.cos(orig[i * 3 + 1] * 0.12 + time * 1.2) * 0.8); 
+                }
+                pos.needsUpdate = true;
+                waterMesh.position.y += ((25 + (weatherRatio * 20)) - waterMesh.position.y) * 0.03;
+                waterMesh.material.color.lerpColors(new THREE.Color(0x3b82f6), new THREE.Color(0x5c4033), weatherRatio);
+                waterMesh.material.transmission = 0.6 - (weatherRatio * 0.5);
+            }
+
+            if (riverMesh) {
+                const pos = riverMesh.geometry.attributes.position;
+                const orig = riverMesh.userData.originalPositions;
+                for (let i = 0; i < pos.count; i++) {
+                    pos.setZ(i, Math.sin(orig[i * 3] * 0.1 + time * 2) * 0.8 + Math.cos(orig[i * 3 + 1] * 0.2 + time * 2) * 0.4); 
+                }
+                pos.needsUpdate = true;
+                riverMesh.position.y += ((state.gateOpen ? -2 : -10.5) - riverMesh.position.y) * 0.01;
+            }
+
+            if(waterParticles && state.gateOpen) {
+                const pos = waterParticles.geometry.attributes.position.array;
+                const vel = waterParticles.geometry.attributes.velocity.array;
+                for(let i=0; i<5000; i++) {
+                    vel[i * 3 + 1] -= 0.12; 
+                    pos[i * 3] += vel[i * 3]; 
+                    pos[i * 3 + 1] += vel[i * 3 + 1]; 
+                    pos[i * 3 + 2] += vel[i * 3 + 2];
+                    
+                    const groundY = Math.max(riverMesh.position.y, (-0.5 * pos[i * 3 + 2] + 18));
+                    if (pos[i * 3 + 1] < groundY) { 
+                        if(vel[i * 3 + 1] < -1.5) {
+                            vel[i * 3 + 1] *= -0.3; 
+                            vel[i * 3 + 2] *= 0.8; 
+                            pos[i * 3 + 1] = groundY + 0.1;
+                        } else {
+                            const gateCols = [-10, 0, 10]; 
+                            const gX = gateCols[Math.floor(Math.random() * 3)];
+                            pos[i * 3] = gX + (Math.random() - 0.5) * 5.5; 
+                            pos[i * 3 + 1] = 20 + Math.random() * 3;   
+                            pos[i * 3 + 2] = -5 + Math.random() * 2;   
+                            vel[i * 3] = (Math.random() - 0.5) * 0.2;
+                            vel[i * 3 + 1] = -(Math.random() * 3); 
+                            vel[i * 3 + 2] = 0.5 + Math.random() * 0.8;
+                        }
+                    }
+                }
+                waterParticles.geometry.attributes.position.needsUpdate = true;
+            }
+
+            // Animasi Ekosistem Ikan
+            if (fishArray && fishArray.length > 0) {
+                fishArray.forEach(fish => {
+                    fish.position.x += Math.cos(fish.userData.angle) * fish.userData.speed;
+                    fish.position.z += Math.sin(fish.userData.angle) * fish.userData.speed;
+                    fish.position.y = fish.userData.baseY + Math.sin(time * 3 + fish.position.x) * 0.3;
+
+                    if(fish.children[1]) {
+                        fish.children[1].rotation.y = Math.sin(time * 15) * 0.4;
+                    }
+
+                    if (Math.random() < 0.02) {
+                        fish.userData.turnSpeed = (Math.random() - 0.5) * 0.04;
+                    }
+                    fish.userData.angle += fish.userData.turnSpeed;
+                    
+                    if (fish.position.x > 50 || fish.position.x < -50 || fish.position.z > -15 || fish.position.z < -130) {
+                        fish.userData.angle += Math.PI; 
+                        fish.position.x = Math.max(-50, Math.min(50, fish.position.x));
+                        fish.position.z = Math.max(-130, Math.min(-15, fish.position.z));
+                    }
+                    fish.rotation.y = -fish.userData.angle;
+                });
+            }
+
+            // Animasi Kereta Cepat "Whoosh"
+            if (whooshTrain) {
+                whooshTrain.position.x += whooshTrain.userData.speed;
+                if (whooshTrain.position.x > 350) {
+                    whooshTrain.position.x = -400; 
+                }
+            }
+
+            vehicles.forEach(car => {
+                car.position.x += car.userData.speed;
+                if(car.userData.speed > 0 && car.position.x > 250) car.position.x = -250;
+                if(car.userData.speed < 0 && car.position.x < -250) car.position.x = 250;
+            });
+
+            if(gateGroup) {
+                gateGroup.position.y += ((state.gateOpen ? 25 : 0) - gateGroup.position.y) * 0.03; 
+            }
+
+            if (ewsStrobe && state.ewsLevel > 0) {
+                flashTimer += 1;
+                const isFlash = (flashTimer % ((4 - state.ewsLevel) * 8) < 3) || ((flashTimer + 5) % ((4 - state.ewsLevel) * 8) < 3);
+                ewsStrobe.visible = isFlash; 
+                ewsStrobe.userData.mat.color.copy(ewsStrobe.color); 
+            } else if (ewsStrobe) { 
+                ewsStrobe.visible = false; 
+            }
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
